@@ -1,0 +1,18 @@
+{
+  "name": "@reune/validation",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Phase-0 validation harness for the Fiber hosted-LSP payment path. Not product code.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "check": "node --check harness.mjs",
+    "harness": "node harness.mjs"
+  },
+  "dependencies": {
+    "@ckb-ccc/ccc": "1.3.8",
+    "fiber-lsp-sdk": "0.1.1"
+  }
+}

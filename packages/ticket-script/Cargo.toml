@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = ["contract", "tests"]
+default-members = ["tests"]
+
+# Applies to the RISC-V contract build. Keep the binary small; the contract
+# does not use floating point or heap-heavy code.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+overflow-checks = true

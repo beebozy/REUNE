@@ -1,0 +1,10 @@
+[package]
+name = "ticket-script"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Reune non-transferable CKB ticket type script (prototype)"
+
+[dependencies]
+# The `type-id` feature brings in the canonical CKB Type ID validation helpers.
+ckb-std = { version = "1.1", features = ["type-id"] }

@@ -1,0 +1,15 @@
+{
+  "name": "reune",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Reune — Fiber-paid event ticketing (modular monolith).",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev:web": "pnpm --filter @reune/web dev",
+    "dev:api": "pnpm --filter @reune/api dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck"
+  }
+}

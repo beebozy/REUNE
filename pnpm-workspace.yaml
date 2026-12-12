@@ -1,0 +1,7 @@
+packages:
+  - "apps/*"
+
+# pnpm 10 blocks postinstall scripts by default. esbuild (used by Vite and tsx)
+# needs its platform binary installed by its own postinstall.
+onlyBuiltDependencies:
+  - esbuild

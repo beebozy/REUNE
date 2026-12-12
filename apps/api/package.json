@@ -1,0 +1,28 @@
+{
+  "name": "@reune/api",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Privileged backend proxy for Reune. Holds the LSP operator token; never exposed to the browser.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "tsx src/server.ts",
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@fastify/cors": "^10.0.1",
+    "@noble/hashes": "1.8.2",
+    "fastify": "^5.2.0",
+    "fiber-lsp-sdk": "0.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}
