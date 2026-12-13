@@ -18,6 +18,15 @@ import cors from "@fastify/cors";
 import { debugRegisterTenant } from "fiber-lsp-sdk";
 import type { RegisterLspTenantParams } from "fiber-lsp-sdk";
 
+import { isAssetNetwork, isUdtEnabled } from "./assets/asset.js";
+import { isAssetError } from "./assets/errors.js";
+import { listEnabledAssets } from "./assets/repository.js";
+import {
+  closeDatabase,
+  createDatabase,
+  databaseUrlFromEnv,
+} from "./db/client.js";
+
 // Load apps/api/.env when present (run from the package directory). Real
 // environment variables still take precedence.
 if (existsSync(".env")) {
@@ -37,6 +46,12 @@ if (!OPERATOR_TOKEN) {
   );
   process.exit(1);
 }
+
+// The API must start without a database; `/api/assets` reports 503 instead.
+// Constructing the client does not open a connection.
+const DATABASE_URL = databaseUrlFromEnv();
+const database = DATABASE_URL ? createDatabase(DATABASE_URL) : null;
+const UDT_ENABLED = isUdtEnabled();
 
 const HEX32 = /^0x[0-9a-fA-F]{64}$/;
 const COMPRESSED_PUBKEY = /^(?:02|03)[0-9a-fA-F]{64}$/;
@@ -97,6 +112,44 @@ await app.register(cors, {
 });
 
 app.get("/api/health", async () => ({ ok: true }));
+
+// Enabled assets for the checkout/UI. Unknown or disabled assets are filtered
+// out; the client never sees an asset it cannot actually pay with.
+app.get<{ Querystring: { network?: string } }>(
+  "/api/assets",
+  async (request, reply) => {
+    const network = request.query.network ?? "testnet";
+    if (!isAssetNetwork(network)) {
+      return reply.code(400).send({ error: "invalid_network" });
+    }
+    if (!database) {
+      return reply.code(503).send({ error: "database_not_configured" });
+    }
+
+    try {
+      const enabled = await listEnabledAssets(database.db, {
+        network,
+        udtEnabled: UDT_ENABLED,
+      });
+      return { network, udtEnabled: UDT_ENABLED, assets: enabled };
+    } catch (error) {
+      if (isAssetError(error)) {
+        request.log.error({ err: error }, "asset listing rejected");
+        return reply.code(error.statusCode).send({ error: error.code });
+      }
+      request.log.error({ err: error }, "asset listing failed");
+      return reply.code(503).send({ error: "database_unavailable" });
+    }
+  },
+);
+
+// Release the pool on graceful shutdown. Tests and short-lived processes also
+// call `closeDatabase` directly.
+app.addHook("onClose", async () => {
+  if (database) {
+    await closeDatabase(database);
+  }
+});
 
 // OpenAI-style privileged registration: browser -> here -> LSP with operator token.
 app.post("/api/tenants/register", async (request, reply) => {

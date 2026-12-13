@@ -5,6 +5,7 @@ node_modules/
 dist/
 build/
 .vite/
+target/
 
 # Secrets — never commit
 .env
@@ -17,4 +18,5 @@ attendee-key.txt
 
 # Logs and OS noise
 *.log
+
 .DS_Store

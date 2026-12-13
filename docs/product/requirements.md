@@ -77,6 +77,11 @@ No email/password accounts. No attendee personal data is written on-chain.
 | FR-P6 | Payment and issuance are separate idempotent operations. | A paid order whose issuance fails remains `PAID` and retries without a second charge. |
 | FR-P7 | Payment timeout, failure, expiry, and late payment are handled explicitly. | Each case maps to a documented state and does not release inventory while settlement is still possible. |
 
+> **Proposed multi-asset extension (not approved).** ADR-0011 would allow an
+> operator-controlled UDT/RUSD allow-list alongside CKB. FR-P3 would then select
+> an asset per order and verify the invoice's `udt_type_script`, not only `Fibt`.
+> Until ADR-0011 is approved, this table and the CKB-only requirement stand.
+
 ### 4.4 CKB ticket
 
 | ID | Requirement | Acceptance criteria |
@@ -123,6 +128,11 @@ No email/password accounts. No attendee personal data is written on-chain.
 | NFR-8 | Secrets are supplied by environment/secret storage and never committed. |
 | NFR-9 | The API validates all untrusted input and applies authorization at the server boundary. |
 | NFR-10 | Critical failures are observable via structured logs and actionable job/alert states. |
+
+> **Proposed multi-asset extension (not approved).** Under ADR-0011, NFR-4 would
+> read "integer base units" (shannons for CKB, the asset's smallest unit for a
+> UDT) and NFR-1 would cover allow-listed UDTs on testnet. Neither change applies
+> until ADR-0011 is approved.
 | NFR-11 | The demo can run on a single long-lived server with PostgreSQL and a publicly reachable Hosted LSP. |
 | NFR-12 | Privacy: on-chain data and logs contain no attendee names, emails, or other PII. |
 
@@ -133,7 +143,10 @@ Included constraints:
 - One ticket per order.
 - A single Reune merchant and a single demo event for the judged demo; the data
   model supports multiple events and ticket types.
-- Native CKB only; no UDT, stablecoin, or RGB++.
+- Native CKB only in the approved MVP; no UDT, stablecoin, or RGB++.
+  **Proposed, not approved:** ADR-0011 and
+  `docs/architecture/multi-asset-payments.md` describe a CKB + configured UDT
+  phase. ADR-0002 remains authoritative until ADR-0011 is approved.
 - One Hosted LSP instance operated by Reune.
 - Manual refunds only; no refund automation.
 - Static QR token for check-in in the first increment; rotating QR is a proposed

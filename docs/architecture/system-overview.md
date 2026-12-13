@@ -156,6 +156,12 @@ sequenceDiagram
 The detailed flow, states, and failure handling are in
 `ticket-purchase-flow.md`.
 
+> **Proposed multi-asset extension (not approved).** Under ADR-0011, the invoice
+> and verification steps are scoped to an `asset_id`; the API verifies the
+> invoice's `udt_type_script` as well as hash, amount, and currency. The ticket
+> Cell and issuance flow are unchanged. See
+> `docs/architecture/multi-asset-payments.md`.
+
 ## 5. Component map
 
 | Component | Responsibility | Key interfaces |

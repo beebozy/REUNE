@@ -120,6 +120,16 @@ erDiagram
 
 ## 3. Tables
 
+> **Implementation note (UDT disabled).** The committed initial migration is a
+> greenfield subset that includes the multi-asset seams: `assets`,
+> `ticket_type_prices`, `orders.asset_id` / `unit_price_units` / `total_units`,
+> and `payments.asset_id` / `amount_units` with a composite FK enforcing that a
+> payment uses its order's asset. Native CKB is the only seeded and enabled asset.
+> The CKB-only requirements below remain authoritative until ADR-0011 is approved;
+> `price_shannons` / `amount_shannons` describe the approved logical model, not the
+> current physical column names. Auth, check-in, job, and merchant SDK tables are
+> not part of this first migration.
+
 ### 3.1 `users`
 
 | Column | Type | Constraints |
@@ -617,4 +627,8 @@ do not conflate them.
    (proposed: `jobs` is sufficient for the MVP).
 5. Exact SDK `Storage` record encoding and whether all records are encrypted or
    only signer-bearing records; must match the SDK contract during V7.
+6. Multi-asset support (proposed, ADR-0011): add an `assets` registry,
+   `ticket_type_prices`, and `asset_id`/`*_units` columns. The design and
+   migration order are in `docs/architecture/multi-asset-payments.md`; the CKB
+   schema above remains canonical until ADR-0011 is approved.
 

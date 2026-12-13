@@ -12,16 +12,24 @@
     "start": "tsx src/server.ts",
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test test/*.test.ts"
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx src/db/migrate-cli.ts",
+    "db:seed": "tsx src/db/seed-cli.ts",
+    "test": "tsx --test test/*.unit.test.ts",
+    "test:unit": "tsx --test test/*.unit.test.ts",
+    "test:db": "tsx --test test/*.db.test.ts"
   },
   "dependencies": {
     "@fastify/cors": "^10.0.1",
     "@noble/hashes": "1.8.2",
+    "drizzle-orm": "^0.45.4",
     "fastify": "^5.2.0",
-    "fiber-lsp-sdk": "0.1.1"
+    "fiber-lsp-sdk": "0.1.1",
+    "postgres": "^4.3.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
+    "drizzle-kit": "^0.31.11",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   }

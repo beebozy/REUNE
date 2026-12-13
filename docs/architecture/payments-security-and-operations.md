@@ -85,6 +85,12 @@ Reconcile the order ledger against merchant invoice records. Do not use the
 browser's payment record as the accounting source. For testnet, no fiat value is
 recognized.
 
+> **Proposed multi-asset extension (not approved).** Under ADR-0011, record
+> `asset_id`, `amount_units`, network currency, and the canonical UDT type script
+> instead of a single shannon amount. Reconcile and refund per asset; never
+> convert silently between assets. See
+> `docs/architecture/multi-asset-payments.md` §9–§10.
+
 ### 3.4 Finality and refunds
 
 - Fiber payment success is only final at the merchant-side `Paid` state.

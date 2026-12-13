@@ -57,32 +57,21 @@ is a product and liquidity feature, not a boolean config flag. It requires:
 6. A policy for stablecoin pricing (if the price is pegged to USD, an oracle or
    operator-set rate is new scope and new risk).
 
-### 1.3 Recommendation
+### 1.3 Recommendation and proposed expansion
 
-Keep the MVP CKB-only. Add the **seam** now so an asset can be added without
-rewriting the ledger:
+Keep the MVP CKB-only while the current decision stands. Add the **seam** now so
+an asset can be added without rewriting the ledger:
 
-```sql
-CREATE TABLE assets (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  network text NOT NULL CHECK (network IN ('devnet','testnet')),
-  kind text NOT NULL CHECK (kind IN ('CKB','UDT')),
-  currency_code text NOT NULL,
-  udt_type_script jsonb,
-  decimals int NOT NULL CHECK (decimals >= 0),
-  active boolean NOT NULL DEFAULT false,
-  UNIQUE (network, currency_code),
-  CHECK (
-    (kind = 'CKB' AND udt_type_script IS NULL) OR
-    (kind = 'UDT' AND udt_type_script IS NOT NULL)
-  )
-);
-```
+- an `assets` registry (network, kind, symbol, decimals, UDT type script);
+- `orders.asset_id` and `payments.asset_id`;
+- a `ticket_type_prices(ticket_type_id, asset_id, unit_amount)` table in place of
+  a single `price_shannons` column.
 
-`orders.asset_id` and `payments.asset_id` would reference it, and a
-`ticket_type_prices(ticket_type_id, asset_id, amount_units)` table would replace
-the single `price_shannons` column when multi-asset is approved. Do not claim
-RUSD support until an end-to-end payment and channel-liquidity test passes.
+ADR-0011 proposes an operator-controlled UDT/RUSD allow-list on top of CKB, and
+`docs/architecture/multi-asset-payments.md` is the canonical design and change
+checklist for it. ADR-0002 remains authoritative until ADR-0011 is approved. Do
+not claim RUSD support until the UDT channel, invoice, settlement, and
+ticket-issuance path passes end-to-end on testnet.
 
 ## 2. What counts as an official Reune ticket
 
@@ -382,7 +371,9 @@ not be assumed to hold attendee or issuer private keys.
 3. **Issuer pinning.** Application-level pinning is implemented. Compiling the
    issuer hash into the script would make it on-chain-enforced but requires a
    design change and a new deployment.
-4. **Asset expansion.** CKB only for the MVP. A stablecoin/RUSD phase requires
-   the asset registry, asset-scoped channels, and a pricing policy above.
+4. **Asset expansion.** CKB only while ADR-0002 stands. ADR-0011 (Proposed) and
+   `docs/architecture/multi-asset-payments.md` define the asset registry,
+   asset-scoped channels, pricing, and the phased rollout. Approval is required
+   before any UDT is enabled.
 5. **Confirmation depth.** The canary uses 3 confirmations; the production
    policy is a separate operational decision.
