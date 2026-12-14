@@ -58,12 +58,40 @@ manager at runtime.
 
 ## Current state
 
-`manifest.json` is a **draft**. The binary fields describe the locally built
-prototype:
+`manifest.json` records the **testnet** deployment:
 
 - size: 25,664 bytes
 - SHA-256: `709edad0aa9de0c54c98fe91bbbe2095feb55246b74a61fd2d13c531237e0513`
-- CKB data hash: `0xe218c4c487a1836105325e2cf95984f9b1ed28bd749828640330ccb2760424e3`
+- CKB data hash / code hash: `0xe218c4c487a1836105325e2cf95984f9b1ed28bd749828640330ccb2760424e3`
+- hash type: `data2`
+- code cell dep: `0x3c98bc3f491ef476b7d1e9c2ee57b81946600842a92714ca8fa5ef88a9aca7c8:0`
+- issuer lock hash: `0xa9249d7085f74cd0a159d5c17926a6a9200d5243f9829b44caa553f8010d223d`
 
-The deployment, issuer, and approval fields are intentionally empty. Nothing has
-been deployed.
+`deployment/scripts.json` is the record written by `offckb deploy`. The manifest
+status is `active` for the testnet MVP; a mainnet deployment needs its own
+manifest and a separate approval. No key material belongs in this directory.
+
+`deployment/db-record.json` is the same public data in the shape the API uses to
+record the deployment:
+
+```sh
+cd apps/api
+pnpm db:record-deployment
+```
+
+This inserts or updates the `ticket_script_deployments` row. Only an `active`
+row is used for new issuance, and only one deployment per network may be active.
+
+## Issuer worker
+
+Issuance is performed by a separate process so the API and merchant node never
+hold the issuer key:
+
+```sh
+cd apps/api
+ISSUER_PRIVATE_KEY=... ISSUER_ENABLE_BROADCAST=true pnpm worker:issuer
+```
+
+The worker refuses to start unless the signing key's lock hash matches the
+pinned `issuer.lock_hash`, and `ISSUER_ENABLE_BROADCAST=true` is an explicit
+opt-in to signing and spending CKB. The key is read from the environment only.

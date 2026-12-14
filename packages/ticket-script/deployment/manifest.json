@@ -2,10 +2,10 @@
   "schema_version": 1,
   "name": "reune-ticket-script",
   "network": "testnet",
-  "status": "draft",
+  "status": "active",
   "created_at": "2026-12-11T00:00:00Z",
-  "approved_by": null,
-  "approved_at": null,
+  "approved_by": "user",
+  "approved_at": "2026-12-13T22:50:42Z",
   "binary": {
     "path": "build/release/ticket-script",
     "size_bytes": 25664,
@@ -17,15 +17,25 @@
     "stripped": true
   },
   "deployment": {
-    "code_hash": null,
-    "hash_type": null,
-    "dep": null,
-    "deploy_tx_hash": null,
-    "cell_locked_to": null
+    "code_hash": "0xe218c4c487a1836105325e2cf95984f9b1ed28bd749828640330ccb2760424e3",
+    "hash_type": "data2",
+    "dep": {
+      "cellDep": {
+        "outPoint": {
+          "txHash": "0x3c98bc3f491ef476b7d1e9c2ee57b81946600842a92714ca8fa5ef88a9aca7c8",
+          "index": 0
+        },
+        "depType": "code"
+      }
+    },
+    "deploy_tx_hash": "0x3c98bc3f491ef476b7d1e9c2ee57b81946600842a92714ca8fa5ef88a9aca7c8",
+    "deploy_tx_index": 0,
+    "deployed_at": "2026-12-13T22:50:42Z",
+    "cell_locked_to": "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq2f3ll7ae5gecuvnxmph626w9uqslshpmg9jqsk9"
   },
   "issuer": {
-    "lock_hash": null,
-    "address": null,
+    "lock_hash": "0xa9249d7085f74cd0a159d5c17926a6a9200d5243f9829b44caa553f8010d223d",
+    "address": "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq2f3ll7ae5gecuvnxmph626w9uqslshpmg9jqsk9",
     "key_custody": "server-side encrypted; never in the browser, LSP, or merchant node"
   },
   "args_schema": {

@@ -1,0 +1,12 @@
+{
+  "network": "testnet",
+  "label": "reune-ticket-script-2026-12-13",
+  "status": "active",
+  "codeHash": "0xe218c4c487a1836105325e2cf95984f9b1ed28bd749828640330ccb2760424e3",
+  "hashType": "data2",
+  "depTxHash": "0x3c98bc3f491ef476b7d1e9c2ee57b81946600842a92714ca8fa5ef88a9aca7c8",
+  "depIndex": 0,
+  "issuerLockHash": "0xa9249d7085f74cd0a159d5c17926a6a9200d5243f9829b44caa553f8010d223d",
+  "activatedAt": "2026-12-13T22:50:42Z",
+  "approvedBy": "user"
+}
