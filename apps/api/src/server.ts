@@ -26,6 +26,9 @@ import {
   createDatabase,
   databaseUrlFromEnv,
 } from "./db/client.js";
+import { MerchantClient } from "./merchant/client.js";
+import { registerCheckoutRoutes } from "./routes/checkout.js";
+import { registerTicketRoutes } from "./routes/tickets.js";
 
 // Load apps/api/.env when present (run from the package directory). Real
 // environment variables still take precedence.
@@ -52,6 +55,14 @@ if (!OPERATOR_TOKEN) {
 const DATABASE_URL = databaseUrlFromEnv();
 const database = DATABASE_URL ? createDatabase(DATABASE_URL) : null;
 const UDT_ENABLED = isUdtEnabled();
+
+const MERCHANT_WORKER_URL = process.env.MERCHANT_WORKER_URL?.trim();
+const MERCHANT_API_SECRET = process.env.MERCHANT_API_SECRET?.trim();
+const merchant =
+  MERCHANT_WORKER_URL && MERCHANT_API_SECRET
+    ? new MerchantClient({ baseUrl: MERCHANT_WORKER_URL, apiSecret: MERCHANT_API_SECRET })
+    : null;
+const CHECKIN_TOKEN = process.env.CHECKIN_TOKEN?.trim() || null;
 
 const HEX32 = /^0x[0-9a-fA-F]{64}$/;
 const COMPRESSED_PUBKEY = /^(?:02|03)[0-9a-fA-F]{64}$/;
@@ -142,6 +153,19 @@ app.get<{ Querystring: { network?: string } }>(
     }
   },
 );
+
+if (database && merchant) {
+  registerCheckoutRoutes(app, { db: database.db, merchant, udtEnabled: UDT_ENABLED });
+} else {
+  app.all("/api/orders*", async (_request, reply) => reply.code(503).send({ error: "checkout_not_configured" }));
+  app.all("/api/payments*", async (_request, reply) => reply.code(503).send({ error: "checkout_not_configured" }));
+}
+
+if (database) {
+  registerTicketRoutes(app, { db: database.db, checkinToken: CHECKIN_TOKEN });
+} else {
+  app.all("/api/tickets*", async (_request, reply) => reply.code(503).send({ error: "database_not_configured" }));
+}
 
 // Release the pool on graceful shutdown. Tests and short-lived processes also
 // call `closeDatabase` directly.

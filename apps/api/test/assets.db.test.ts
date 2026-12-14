@@ -69,6 +69,8 @@ describe("asset registry (PostgreSQL)", () => {
     // alone would leave that record behind and silently skip the migration.
     await db.execute(sql`drop schema if exists drizzle cascade`);
     await db.execute(sql`create schema public`);
+    // The migrator creates its bookkeeping table but not the schema itself.
+    await db.execute(sql`create schema drizzle`);
     await runDatabaseMigrations(db);
 
     await seedAssets(db);

@@ -489,3 +489,175 @@ export const tickets = pgTable(
     ),
   ],
 );
+
+// ---------------------------------------------------------------------------
+// Issuance attempts, idempotency, jobs, and merchant worker storage
+// ---------------------------------------------------------------------------
+
+export const ticketIssuanceAttempts = pgTable(
+  "ticket_issuance_attempts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ticketId: uuid("ticket_id")
+      .notNull()
+      .references(() => tickets.id),
+    attemptNo: integer("attempt_no").notNull(),
+    status: text("status").notNull(),
+    txHash: bytea("tx_hash"),
+    expectedTypeArgs: bytea("expected_type_args"),
+    rawSignedTx: text("raw_signed_tx"),
+    error: text("error"),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    unique("ticket_issuance_attempts_number_key").on(
+      table.ticketId,
+      table.attemptNo,
+    ),
+    // At most one in-flight attempt per ticket. A crashed attempt can be closed
+    // by the worker before a new one is inserted.
+    uniqueIndex("ticket_issuance_attempts_one_live")
+      .on(table.ticketId)
+      .where(sql`${table.status} in ('BUILT','SIGNED','SUBMITTED')`),
+    index("ticket_issuance_attempts_status_idx").on(
+      table.status,
+      table.createdAt,
+    ),
+    check("ticket_issuance_attempts_number_check", sql`${table.attemptNo} >= 1`),
+    check(
+      "ticket_issuance_attempts_status_check",
+      sql`${table.status} in ('BUILT','SIGNED','SUBMITTED','COMMITTED','FAILED')`,
+    ),
+    check(
+      "ticket_issuance_attempts_tx_hash_check",
+      sql`${table.txHash} is null or octet_length(${table.txHash}) = 32`,
+    ),
+  ],
+);
+
+/**
+ * Idempotency records for business operations that create money-bearing state.
+ * `scope` separates order creation from future organizer operations.
+ */
+export const idempotencyKeys = pgTable(
+  "idempotency_keys",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    scope: text("scope").notNull(),
+    key: text("key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    statusCode: integer("status_code"),
+    responseJson: jsonb("response_json"),
+    createdAt,
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" })
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("idempotency_keys_user_scope_key").on(
+      table.userId,
+      table.scope,
+      table.key,
+    ),
+    index("idempotency_keys_expiry_idx").on(table.expiresAt),
+  ],
+);
+
+/**
+ * Durable job queue. `dedupeKey` is optional but, when present, makes enqueue
+ * idempotent across retries and process restarts (for example one
+ * `ISSUE_TICKET` job per ticket).
+ */
+export const jobs = pgTable(
+  "jobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    type: text("type").notNull(),
+    status: text("status").notNull().default("PENDING"),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    dedupeKey: text("dedupe_key").unique(),
+    runAt: timestamp("run_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .defaultNow(),
+    attempts: integer("attempts").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull().default(5),
+    lockedBy: text("locked_by"),
+    lockedAt: timestamp("locked_at", { withTimezone: true, mode: "date" }),
+    lastError: text("last_error"),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    index("jobs_claim_idx").on(table.status, table.runAt),
+    index("jobs_type_status_idx").on(table.type, table.status),
+    check(
+      "jobs_type_check",
+      sql`${table.type} in (
+        'EXPIRE_RESERVATION','RECONCILE_PAYMENT','ISSUE_TICKET',
+        'CONFIRM_TICKET','REFRESH_TENANT_TOKEN','ALERT'
+      )`,
+    ),
+    check(
+      "jobs_status_check",
+      sql`${table.status} in ('PENDING','RUNNING','SUCCEEDED','FAILED','DEAD')`,
+    ),
+    check("jobs_attempts_check", sql`${table.attempts} >= 0`),
+    check(
+      "jobs_max_attempts_check",
+      sql`${table.maxAttempts} >= 1 and ${table.attempts} <= ${table.maxAttempts}`,
+    ),
+  ],
+);
+
+/**
+ * Opaque records for the community Fiber SDK `Storage` contract. Reune's
+ * merchant worker currently stores only public invoice terms here; any future
+ * record containing signer material must be encrypted before it is written.
+ */
+export const merchantSdkRecords = pgTable(
+  "merchant_sdk_records",
+  {
+    scope: text("scope").notNull(),
+    key: text("key").notNull(),
+    value: bytea("value").notNull(),
+    version: bigint("version", { mode: "bigint" })
+      .notNull()
+      .default(sql`0`),
+    updatedAt,
+  },
+  (table) => [
+    primaryKey({ columns: [table.scope, table.key] }),
+    index("merchant_sdk_records_scope_idx").on(table.scope),
+    check("merchant_sdk_records_version_check", sql`${table.version} >= 0`),
+  ],
+);
+
+/** Cross-process lease table for SDK `withLock`/`onLock` semantics. */
+export const merchantSdkLocks = pgTable(
+  "merchant_sdk_locks",
+  {
+    name: text("name").primaryKey(),
+    owner: text("owner").notNull(),
+    version: bigint("version", { mode: "bigint" })
+      .notNull()
+      .default(sql`0`),
+    acquiredAt: timestamp("acquired_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+    expiresAt: timestamp("expires_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+  },
+  (table) => [
+    check("merchant_sdk_locks_version_check", sql`${table.version} >= 0`),
+    check(
+      "merchant_sdk_locks_expiry_check",
+      sql`${table.expiresAt} > ${table.acquiredAt}`,
+    ),
+  ],
+);

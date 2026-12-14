@@ -15,6 +15,10 @@ target/
 *.token
 operator-token.txt
 attendee-key.txt
+# Local deploy/issuer key material (offckb/ckb-cli exports). Never commit.
+exported-key
+privkey.txt
+packages/ticket-script/testnet/
 
 # Logs and OS noise
 *.log

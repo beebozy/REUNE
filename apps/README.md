@@ -96,16 +96,43 @@ TEST_DATABASE_URL=postgres://localhost:5432/reune_test \
   pnpm --filter @reune/api test:db
 ```
 
+## Product UI (local demo)
+
+`apps/web/src/product/` contains the full product surface: landing, event
+discovery and detail, checkout, Fiber-style payment, attendee wallet and ticket
+pass, creator dashboard/editor/manage, and dark check-in scanner. The legacy
+JoyID funding spike in `apps/web/src/App.tsx` is retained separately and is not
+part of the product UI.
+
+The product UI runs on a versioned `localStorage` store (`reune.product.v1`) and
+seeded demo data:
+
+- Demo attendee `maya@reune.demo` and demo creator `lena@reune.demo`
+  (`org_lena`). Use the quick-login buttons on `/login`.
+- Payment is simulated: wallet connection and settlement timers are client-side
+  only. No Fiber payment request is created, no CKB transaction is signed, and
+  no ticket Cell is issued.
+- The pass QR is a deterministic visual placeholder rendered from the ticket
+  code. It is not a standards-compliant QR code and must never be treated as an
+  admission security boundary.
+- Orders, tickets, inventory and auth are demo state. Replace
+  `store/AppStore.tsx` and `lib/storage.ts` with API-backed repositories before
+  treating any of this as production.
+
 ## Status and security
 
 The database foundation and asset seams are implemented: forward-only
 migrations, an asset registry seeded with CKB, per-asset pricing, and an asset
 service that rejects unknown, inactive, wrong-network, and disabled-UDT assets.
-**UDT activation is disabled.** The merchant worker, order/checkout flow, issuer
-worker, and web asset selector do not exist yet.
+**UDT activation is disabled.** The merchant worker, signed-intent checkout and
+payment-refresh routes, ticket check-in routes, jobs worker and resumable issuer
+worker are implemented. Live Fiber checkout and on-chain issuance have **not
+been verified end-to-end**; they require merchant/issuer environment variables,
+node and LSP connectivity, and a funded issuer key. The product UI is a local
+demo as described above and is not wired to those APIs.
 
 The JoyID channel-funding spike is **scaffolded and statically verified; the live
-JoyID flow has not been rerun in this increment.** The API has no user auth or
-rate limiting and is meant for localhost only. The operator token stays
+JoyID flow has not been rerun in this increment.** The API has no general user
+auth or rate limiting and is meant for localhost only. The operator token stays
 server-side; the browser only ever holds its own tenant token. See the doc below
 before deploying anything.
