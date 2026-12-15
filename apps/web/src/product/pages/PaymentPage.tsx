@@ -8,6 +8,15 @@ import {
   formatTime,
   shortAddress,
 } from "../lib/format";
+import {
+  createBackendInvoice,
+  createBackendOrder,
+  getBackendOrder,
+  getCkbAssetId,
+  mapBackendTicket,
+  refreshBackendPayment,
+} from "../lib/checkoutApi";
+import { liveIdsFor, productIdsFor } from "../lib/liveCatalog";
 import type { TicketRecord } from "../lib/types";
 import { Link, useRouter } from "../router";
 import { useApp } from "../store/AppStore";
@@ -38,17 +47,41 @@ const PROCESS_STEPS = [
   "Issuing your ticket",
 ];
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export function PaymentPage({ orderId }: { orderId: string }) {
-  const { user, tickets, findOrder, findEventById, connectWallet, settleOrder } = useApp();
+  const {
+    user,
+    tickets,
+    findOrder,
+    findEventById,
+    connectWallet,
+    settleOrder,
+    setOrderWallet,
+    setOrderBackend,
+    settleLiveOrder,
+  } = useApp();
   const { navigate } = useRouter();
   const order = findOrder(orderId);
   const event = order ? findEventById(order.eventId) : undefined;
   const ticketType = event?.ticketTypes.find((type) => type.id === order?.ticketTypeId);
+  const liveIds = order ? liveIdsFor(order.eventId, order.ticketTypeId) : null;
+  const isLive = Boolean(order?.live && liveIds);
 
-  const [wallet, setWallet] = useState(order?.walletAddress ?? user?.walletAddress ?? "");
-  const [phase, setPhase] = useState<Phase>(order?.status === "ISSUED" ? "issued" : "review");
+  const [wallet, setWallet] = useState(
+    isLive ? "" : order?.walletAddress ?? user?.walletAddress ?? "",
+  );
+  const [phase, setPhase] = useState<Phase>(
+    order?.status === "ISSUED" ? "issued" : "review",
+  );
   const [step, setStep] = useState(0);
   const [settledTickets, setSettledTickets] = useState<TicketRecord[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState("");
   const timers = useRef<number[]>([]);
   const settlementStarted = useRef(false);
 
@@ -86,34 +119,180 @@ export function PaymentPage({ orderId }: { orderId: string }) {
         ? settledTickets
         : tickets.filter((ticket) => ticket.orderId === order.id)
       : [];
+  const anyIssuing = orderTickets.some((ticket) => ticket.status === "ISSUING");
 
-  const connect = () => {
+  const connect = async () => {
     if (phase !== "review") return;
+    setError(null);
+    if (!isLive) {
+      setPhase("connecting");
+      const timer = window.setTimeout(() => {
+        const address = connectWallet();
+        setWallet(address);
+        setPhase("review");
+      }, 850);
+      timers.current.push(timer);
+      return;
+    }
+
     setPhase("connecting");
-    const timer = window.setTimeout(() => {
-      const address = connectWallet();
-      setWallet(address);
+    try {
+      const session = await import("../lib/fiberSession");
+      const prepared = await session.prepareWallet(setStatusMessage);
+      setWallet(prepared.wallet.address);
+      setOrderWallet(order.id, prepared.wallet.address);
+      setStatusMessage("");
       setPhase("review");
-    }, 850);
-    timers.current.push(timer);
+    } catch (cause) {
+      setStatusMessage("");
+      setError(errorText(cause));
+      setPhase("review");
+    }
   };
 
-  const pay = () => {
+  const pay = async () => {
     if (phase !== "review" || settlementStarted.current) return;
     settlementStarted.current = true;
+    setError(null);
     setStep(0);
-    setPhase("processing");
 
-    timers.current.push(window.setTimeout(() => setStep(1), isFree ? 400 : 900));
-    timers.current.push(window.setTimeout(() => setStep(2), isFree ? 800 : 1900));
-    timers.current.push(window.setTimeout(() => setStep(3), isFree ? 1100 : 2800));
-    timers.current.push(
-      window.setTimeout(() => {
-        const result = settleOrder(order.id);
-        setSettledTickets(result.tickets);
-        setPhase("issued");
-      }, isFree ? 1500 : 3500),
-    );
+    if (!isLive || !liveIds) {
+      setPhase("processing");
+      timers.current.push(window.setTimeout(() => setStep(1), isFree ? 400 : 900));
+      timers.current.push(window.setTimeout(() => setStep(2), isFree ? 800 : 1900));
+      timers.current.push(window.setTimeout(() => setStep(3), isFree ? 1100 : 2800));
+      timers.current.push(
+        window.setTimeout(() => {
+          const result = settleOrder(order.id);
+          setSettledTickets(result.tickets);
+          setPhase("issued");
+        }, isFree ? 1500 : 3500),
+      );
+      return;
+    }
+
+    setPhase("processing");
+    try {
+      const session = await import("../lib/fiberSession");
+
+      let backendOrderId = order.backendOrderId;
+      let invoice = order.invoice;
+      let paymentHash = order.paymentHash;
+
+      if (!backendOrderId || !invoice || !paymentHash) {
+        const assetId = await getCkbAssetId();
+        const signed = await session.signCheckoutIntent({
+          backendEventId: liveIds.eventId,
+          backendTicketTypeId: liveIds.ticketTypeId,
+          assetId,
+        });
+
+        if (!backendOrderId) {
+          const created = await createBackendOrder(signed, `order:${order.id}`);
+          backendOrderId = created.order.id;
+          setOrderBackend(order.id, { backendOrderId });
+        }
+
+        if (!invoice || !paymentHash) {
+          const createdInvoice = await createBackendInvoice(backendOrderId, signed);
+          invoice = createdInvoice.invoice;
+          paymentHash = createdInvoice.paymentHash;
+          setOrderBackend(order.id, {
+            backendOrderId,
+            invoice,
+            paymentHash,
+          });
+        }
+      }
+
+      // If a previous attempt already settled, do not send a second payment.
+      const beforePay = await refreshBackendPayment(paymentHash);
+      if (beforePay.invoiceStatus !== "Paid") {
+        if (
+          beforePay.invoiceStatus === "Expired" ||
+          beforePay.invoiceStatus === "Cancelled"
+        ) {
+          throw new Error(
+            `The payment request is ${beforePay.invoiceStatus.toLowerCase()}. Start checkout again.`,
+          );
+        }
+
+        setStep(1);
+        await session.payInvoice(invoice);
+      }
+
+      setStep(2);
+      const deadline = Date.now() + 60_000;
+      let paid = false;
+      while (Date.now() < deadline) {
+        const result = await refreshBackendPayment(paymentHash);
+        if (result.invoiceStatus === "Paid") {
+          paid = true;
+          break;
+        }
+        if (
+          result.invoiceStatus === "Expired" ||
+          result.invoiceStatus === "Cancelled"
+        ) {
+          throw new Error(
+            `The payment request is ${result.invoiceStatus.toLowerCase()}.`,
+          );
+        }
+        await sleep(2000);
+      }
+      if (!paid) {
+        throw new Error(
+          "Payment was sent, but the merchant node has not reported Paid yet. Retry to refresh the status.",
+        );
+      }
+
+      setStep(3);
+      let view = await getBackendOrder(backendOrderId);
+      const ticketDeadline = Date.now() + 15_000;
+      while (!view.ticket && Date.now() < ticketDeadline) {
+        await sleep(1000);
+        view = await getBackendOrder(backendOrderId);
+      }
+      if (!view.ticket) {
+        throw new Error("Payment is Paid, but no ticket was created yet.");
+      }
+
+      let backendTicket = view.ticket;
+      const issueDeadline = Date.now() + 15_000;
+      while (
+        backendTicket.status !== "ISSUED" &&
+        backendTicket.status !== "CHECKED_IN" &&
+        backendTicket.status !== "CANCELLED" &&
+        Date.now() < issueDeadline
+      ) {
+        await sleep(2000);
+        const next = await getBackendOrder(backendOrderId);
+        if (next.ticket) backendTicket = next.ticket;
+      }
+
+      const productIds = productIdsFor(
+        backendTicket.eventId,
+        backendTicket.ticketTypeId,
+      ) ?? { eventId: order.eventId, ticketTypeId: order.ticketTypeId };
+      const mapped = mapBackendTicket({
+        ticket: backendTicket,
+        productEventId: productIds.eventId,
+        productTicketTypeId: productIds.ticketTypeId,
+        holderName: order.holderName,
+        holderEmail: order.holderEmail,
+        walletAddress: wallet || order.walletAddress || "",
+        pricePaidCkb: order.unitPriceCkb,
+      });
+      const ticket: TicketRecord = { ...mapped, orderId: order.id };
+      settleLiveOrder(order.id, [ticket]);
+      setSettledTickets([ticket]);
+      setPhase("issued");
+    } catch (cause) {
+      settlementStarted.current = false;
+      setPhase("review");
+      setError(errorText(cause));
+      setStatusMessage("");
+    }
   };
 
   const timeline = [
@@ -129,12 +308,16 @@ export function PaymentPage({ orderId }: { orderId: string }) {
     },
     {
       title: "Payment confirmed",
-      detail: isFree ? "Nothing to settle" : "Settled through the merchant node",
+      detail: isFree
+        ? "Nothing to settle"
+        : isLive
+          ? "Confirmed by the merchant node"
+          : "Settled through the merchant node",
       done: phase === "issued" || (phase === "processing" && step >= 2),
     },
     {
       title: "Ticket issued",
-      detail: "Added to your Reune wallet",
+      detail: isLive ? "Recorded by Reune" : "Added to your Reune wallet",
       done: phase === "issued",
     },
   ];
@@ -158,10 +341,11 @@ export function PaymentPage({ orderId }: { orderId: string }) {
             <Badge tone="lime">Payment complete</Badge>
             <h1>You&apos;re in.</h1>
             <p>
-              {orderTickets.length > 1
-                ? `${orderTickets.length} tickets are`
-                : "Your ticket is"}{" "}
-              in your wallet. Show the QR pass at the door — the code is single-use.
+              {anyIssuing
+                ? "Payment is confirmed on Fiber. Your ticket is being issued on CKB."
+                : orderTickets.length > 1
+                  ? `${orderTickets.length} tickets are in your wallet. Show the QR pass at the door — the code is single-use.`
+                  : "Your ticket is in your wallet. Show the QR pass at the door — the code is single-use."}
             </p>
 
             <div className="pay-success-event">
@@ -226,7 +410,7 @@ export function PaymentPage({ orderId }: { orderId: string }) {
         </div>
         <span className="pay-secure">
           <Lock size={15} /> Secure checkout
-          <span className="pay-demo-tag">demo</span>
+          <span className="pay-demo-tag">{isLive ? "testnet" : "demo"}</span>
         </span>
       </header>
 
@@ -261,9 +445,19 @@ export function PaymentPage({ orderId }: { orderId: string }) {
           <div className="pay-note">
             <Sparkles size={16} />
             <p>
-              <strong>This is a demo environment.</strong> No real funds move. The
-              flow mirrors the testnet Fiber payment states so you can see exactly
-              how checkout feels.
+              {isLive ? (
+                <>
+                  <strong>Testnet checkout.</strong> Your wallet signs the order
+                  and sends a Fiber payment to the Reune merchant node. A ticket
+                  is recorded only after the merchant reports Paid.
+                </>
+              ) : (
+                <>
+                  <strong>This is a demo environment.</strong> No real funds move. The
+                  flow mirrors the testnet Fiber payment states so you can see exactly
+                  how checkout feels.
+                </>
+              )}
             </p>
           </div>
         </div>
@@ -278,7 +472,7 @@ export function PaymentPage({ orderId }: { orderId: string }) {
             <button
               type="button"
               className={cn("pay-wallet", wallet && "pay-wallet-connected")}
-              onClick={connect}
+              onClick={() => void connect()}
               disabled={phase !== "review" || Boolean(wallet)}
             >
               <span className="pay-wallet-icon">
@@ -299,9 +493,11 @@ export function PaymentPage({ orderId }: { orderId: string }) {
                       : "Connect CKB wallet"}
                 </strong>
                 <small>
-                  {wallet
-                    ? shortAddress(wallet)
-                    : "Wallet authorises the payment. Keys never leave your device."}
+                  {phase === "connecting"
+                    ? statusMessage || "Connecting JoyID…"
+                    : wallet
+                      ? shortAddress(wallet)
+                      : "Wallet authorises the payment. Keys never leave your device."}
                 </small>
               </span>
               {!wallet && phase === "review" && <ArrowRight size={17} />}
@@ -355,13 +551,19 @@ export function PaymentPage({ orderId }: { orderId: string }) {
                 variant="primary"
                 size="lg"
                 block
-                onClick={pay}
+                onClick={() => void pay()}
                 disabled={!wallet}
                 className="pay-submit"
               >
                 {isFree ? "Claim free ticket" : `Pay ${formatCkb(order.totalCkb)}`}
                 <ArrowRight size={18} />
               </Button>
+            )}
+
+            {error && (
+              <p className="pay-error" role="alert">
+                {error}
+              </p>
             )}
 
             {!wallet && phase === "review" && (

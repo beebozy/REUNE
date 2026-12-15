@@ -7,7 +7,7 @@ export type Role = "attendee" | "creator";
 
 export type EventStatus = "DRAFT" | "PUBLISHED" | "CANCELLED" | "ENDED";
 
-export type TicketStatus = "VALID" | "CHECKED_IN" | "VOID";
+export type TicketStatus = "ISSUING" | "VALID" | "CHECKED_IN" | "VOID";
 
 export type OrderStatus = "PENDING" | "PAID" | "ISSUED";
 
@@ -95,7 +95,12 @@ export interface OrderRecord {
   createdAt: string;
   walletAddress?: string;
   paymentHash?: string;
+  invoice?: string;
   ticketIds: string[];
+  /** True when this order is fulfilled through the live API/Fiber flow. */
+  live?: boolean;
+  /** UUID of the corresponding order in the Reune backend. */
+  backendOrderId?: string;
 }
 
 export interface NewEventInput {

@@ -356,14 +356,18 @@ export function EventManagePage({ eventId }: { eventId: string }) {
                       <span>
                         <Badge
                           tone={
-                            ticket.status === "CHECKED_IN"
+                            ticket.status === "CHECKED_IN" || ticket.status === "ISSUING"
                               ? "neutral"
                               : ticket.status === "VOID"
                                 ? "warn"
                                 : "lime"
                           }
                         >
-                          {ticket.status === "CHECKED_IN" ? "Checked in" : ticket.status}
+                          {ticket.status === "CHECKED_IN"
+                            ? "Checked in"
+                            : ticket.status === "ISSUING"
+                              ? "Issuing"
+                              : ticket.status}
                         </Badge>
                       </span>
                       <span className="attendee-code">

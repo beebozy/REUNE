@@ -4708,6 +4708,15 @@ hr {
   border-color: var(--ink);
 }
 
+.ticket-status-issuing {
+  background: var(--soft-2);
+  border-color: var(--ink);
+}
+
+.ticket-status-issuing svg {
+  color: var(--ink);
+}
+
 .ticket-status-void {
   background: #ffe9e4;
   border-color: var(--coral-text);
@@ -6487,6 +6496,15 @@ hr {
   color: var(--dark-muted);
   text-align: center;
   margin-top: 0.55rem;
+}
+
+.pay-error {
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: #ffb4a6;
+  text-align: center;
+  margin-top: 0.55rem;
+  overflow-wrap: anywhere;
 }
 
 .pay-summary {

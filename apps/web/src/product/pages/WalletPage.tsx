@@ -203,6 +203,7 @@ export function WalletPage() {
           {activeList.map((row) => {
             const start = new Date(row.startsAt);
             const checkedIn = row.status === "CHECKED_IN";
+            const issuing = row.status === "ISSUING";
             return (
               <article
                 key={row.ticketId}
@@ -220,9 +221,21 @@ export function WalletPage() {
                 <div className="wallet-ticket-body">
                   <div className="wallet-ticket-top">
                     <Badge
-                      tone={checkedIn ? "neutral" : row.status === "VOID" ? "warn" : "lime"}
+                      tone={
+                        checkedIn || issuing
+                          ? "neutral"
+                          : row.status === "VOID"
+                            ? "warn"
+                            : "lime"
+                      }
                     >
-                      {checkedIn ? "Checked in" : row.status === "VOID" ? "Void" : "Valid pass"}
+                      {checkedIn
+                        ? "Checked in"
+                        : row.status === "VOID"
+                          ? "Void"
+                          : issuing
+                            ? "Issuing on CKB"
+                            : "Valid pass"}
                     </Badge>
                     <span className="wallet-ticket-type">{row.typeName}</span>
                   </div>

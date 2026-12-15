@@ -17,7 +17,15 @@ export default defineConfig({
     exclude: ["fiber-lsp-sdk"],
     esbuildOptions: { target: "es2022" },
   },
-  build: { target: "es2022" },
+  build: {
+    target: "es2022",
+    rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL("./index.html", import.meta.url)),
+        lsp: fileURLToPath(new URL("./lsp.html", import.meta.url)),
+      },
+    },
+  },
   resolve: {
     alias: {
       "node:fs/promises": fileURLToPath(

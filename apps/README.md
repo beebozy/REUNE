@@ -109,15 +109,22 @@ seeded demo data:
 
 - Demo attendee `maya@reune.demo` and demo creator `lena@reune.demo`
   (`org_lena`). Use the quick-login buttons on `/login`.
-- Payment is simulated: wallet connection and settlement timers are client-side
-  only. No Fiber payment request is created, no CKB transaction is signed, and
-  no ticket Cell is issued.
-- The pass QR is a deterministic visual placeholder rendered from the ticket
-  code. It is not a standards-compliant QR code and must never be treated as an
-  admission security boundary.
-- Orders, tickets, inventory and auth are demo state. Replace
-  `store/AppStore.tsx` and `lib/storage.ts` with API-backed repositories before
-  treating any of this as production.
+- **Paid ticket types listed in `product/lib/liveCatalog.ts` are wired to the
+  real API/Fiber flow** once the backend, merchant worker and LSP are running:
+  JoyID signed intent → backend order → merchant invoice → LSP tenant/channel
+  payment → API refresh on merchant `Paid` → ticket recorded in the wallet.
+  Run `pnpm --filter @reune/api db:seed-demo` to seed the matching backend
+  catalog. Free tickets and unlisted demo rows still use the local simulated
+  claim path.
+- The pass QR remains a deterministic visual placeholder rendered from the
+  ticket code. It is not a standards-compliant QR code and must never be treated
+  as an admission security boundary. On-chain issuance and check-in verification
+  are separate backend/issuer concerns.
+- Auth, creator event management, local inventory counters and demo seed tickets
+  remain local state. Replace `store/AppStore.tsx` and `lib/storage.ts` with
+  API-backed repositories before treating those surfaces as production.
+- `lsp.html` (dev-only) exposes the original JoyID tenant/channel/pay-invoice
+  spike. It shares tenant storage with the product payment page.
 
 ## Status and security
 

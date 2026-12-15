@@ -46,10 +46,23 @@ describe("issuance planning", () => {
     assert.throws(() => deriveTicketTypeId("not-a-uuid"));
   });
 
-  test("type id follows the ckb-std preimage and depends on output index", () => {
+  test("type id matches ckb-std's serialized CellInput layout (since first)", () => {
     const base = { txHash: TX_HASH, index: 3, since: 0 };
     const first = deriveTypeId(base, 0);
     assert.equal(first.length, 32);
+    // preimage = since(u64 LE) || tx_hash || index(u32 LE) || output_index(u64 LE)
+    assert.equal(
+      bytesToHex(first),
+      "0x5b3b6ef62183699148c2a33c5860e1d0250e09b610d7ccf69f516887ab664390",
+    );
+    assert.equal(
+      bytesToHex(deriveTypeId({ ...base, since: 1 }, 0)),
+      "0x70627fc4cc999026c332d2dc3b136c0e7a00f15b6b751ad3be48dedabca0552a",
+    );
+    assert.equal(
+      bytesToHex(deriveTypeId(base, 1)),
+      "0x1b5b8ebcf68a5748c73e96081f41334a15a599e68754d876ef87c1d74b41189e",
+    );
     assert.equal(bytesToHex(first), bytesToHex(deriveTypeId(base, 0)));
     assert.notEqual(bytesToHex(first), bytesToHex(deriveTypeId(base, 1)));
     assert.notEqual(

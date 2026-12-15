@@ -51,6 +51,7 @@ export interface CreateOrderInput {
   holderName: string;
   holderEmail: string;
   walletAddress?: string;
+  live?: boolean;
 }
 
 interface AppStoreValue extends AppState {
@@ -66,6 +67,13 @@ interface AppStoreValue extends AppState {
   setEventStatus: (id: string, status: EventStatus) => void;
   createOrder: (input: CreateOrderInput) => OrderRecord;
   settleOrder: (orderId: string) => { order: OrderRecord; tickets: TicketRecord[] };
+  setOrderWallet: (orderId: string, address: string) => void;
+  setOrderBackend: (
+    orderId: string,
+    patch: { backendOrderId?: string; invoice?: string; paymentHash?: string },
+  ) => void;
+  settleLiveOrder: (orderId: string, tickets: TicketRecord[]) => void;
+  setTicketStatus: (ticketId: string, status: TicketRecord["status"]) => void;
   checkIn: (code: string) => CheckInResult;
   findEventBySlug: (slug: string) => EventItem | undefined;
   findEventById: (id: string) => EventItem | undefined;
@@ -320,7 +328,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!type) throw new Error("Ticket type not found.");
     const remaining = type.capacity - type.sold;
     if (remaining < 1) throw new Error("This ticket is sold out.");
-    const quantity = clamp(Math.round(input.quantity) || 1, 1, Math.min(remaining, 6));
+    const quantity = input.live
+      ? 1
+      : clamp(Math.round(input.quantity) || 1, 1, Math.min(remaining, 6));
     const serviceFeeCkb = 0;
     const totalCkb = type.priceCkb * quantity + serviceFeeCkb;
     const order: OrderRecord = {
@@ -337,6 +347,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       createdAt: new Date().toISOString(),
       walletAddress: input.walletAddress,
       ticketIds: [],
+      live: input.live,
     };
     setState({
       ...current,
@@ -396,6 +407,71 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return { order: settled, tickets: issued };
   }, []);
 
+  const setOrderWallet = useCallback<AppStoreValue["setOrderWallet"]>(
+    (orderId, address) => {
+      setState((current) => ({
+        ...current,
+        user: current.user ? { ...current.user, walletAddress: address } : current.user,
+        orders: current.orders.map((order) =>
+          order.id === orderId ? { ...order, walletAddress: address } : order,
+        ),
+      }));
+    },
+    [],
+  );
+
+  const setOrderBackend = useCallback<AppStoreValue["setOrderBackend"]>(
+    (orderId, patch) => {
+      setState((current) => ({
+        ...current,
+        orders: current.orders.map((order) =>
+          order.id === orderId
+            ? {
+                ...order,
+                backendOrderId: patch.backendOrderId ?? order.backendOrderId,
+                invoice: patch.invoice ?? order.invoice,
+                paymentHash: patch.paymentHash ?? order.paymentHash,
+              }
+            : order,
+        ),
+      }));
+    },
+    [],
+  );
+
+  const settleLiveOrder = useCallback<AppStoreValue["settleLiveOrder"]>(
+    (orderId, issued) => {
+      const current = stateRef.current;
+      const order = current.orders.find((item) => item.id === orderId);
+      if (!order) throw new Error("Order not found.");
+      const existingIds = new Set(current.tickets.map((ticket) => ticket.id));
+      const fresh = issued.filter((ticket) => !existingIds.has(ticket.id));
+      const settled: OrderRecord = {
+        ...order,
+        status: "ISSUED",
+        ticketIds: issued.map((ticket) => ticket.id),
+      };
+      setState({
+        ...current,
+        orders: current.orders.map((item) => (item.id === orderId ? settled : item)),
+        tickets: [...fresh, ...current.tickets],
+      });
+    },
+    [],
+  );
+
+  const setTicketStatus = useCallback<AppStoreValue["setTicketStatus"]>(
+    (ticketId, status) => {
+      setState((current) => ({
+        ...current,
+        tickets: current.tickets.map((ticket) =>
+          ticket.id === ticketId ? { ...ticket, status } : ticket,
+        ),
+      }));
+    },
+    [],
+  );
+
   const checkIn = useCallback<AppStoreValue["checkIn"]>((code) => {
     const current = stateRef.current;
     const normalized = code.trim().toUpperCase();
@@ -409,7 +485,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (ticket.status === "CHECKED_IN") {
       return { result: "already", ticket, event };
     }
-    if (ticket.status === "VOID") {
+    if (ticket.status === "VOID" || ticket.status === "ISSUING") {
       return { result: "invalid", ticket, event };
     }
     const updated: TicketRecord = {
@@ -452,6 +528,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setEventStatus,
       createOrder,
       settleOrder,
+      setOrderWallet,
+      setOrderBackend,
+      settleLiveOrder,
+      setTicketStatus,
       checkIn,
       findEventBySlug: (slug) => state.events.find((event) => event.slug === slug),
       findEventById: (id) => state.events.find((event) => event.id === id),
@@ -470,6 +550,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setEventStatus,
     createOrder,
     settleOrder,
+    setOrderWallet,
+    setOrderBackend,
+    settleLiveOrder,
+    setTicketStatus,
     checkIn,
   ]);
 

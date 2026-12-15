@@ -39,6 +39,9 @@
 13. [`implementation/ticket-script-canary-deployment.md`](implementation/ticket-script-canary-deployment.md)
     — prepared (not executed) canary runbook: freeze, fund wallets, deploy the
     immutable code Cell, verify, promote or reject.
+14. [`implementation/local-lsp-runbook.md`](implementation/local-lsp-runbook.md)
+    — local Hosted LSP bring-up: build `fnn`, configure Biscuit auth, generate the
+    operator token, set Reune env, and exercise the dev-only `/lsp.html` spike.
 
 `implementation/roadmap.md` is currently an empty placeholder; planning status is
 tracked in the documents above until it is filled in.

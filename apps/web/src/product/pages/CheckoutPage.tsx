@@ -7,6 +7,7 @@ import {
   formatTime,
   parseQuantity,
 } from "../lib/format";
+import { liveIdsFor } from "../lib/liveCatalog";
 import { Link, useRouter } from "../router";
 import { useApp } from "../store/AppStore";
 import {
@@ -65,8 +66,12 @@ export function CheckoutPage({ slug }: { slug: string }) {
   }
 
   const remaining = ticketType.capacity - ticketType.sold;
-  const maxQuantity = Math.min(Math.max(remaining, 1), 6);
-  const subtotal = ticketType.priceCkb * quantity;
+  const live = ticketType.priceCkb > 0 && liveIdsFor(event.id, ticketType.id) !== null;
+  const maxQuantity = live ? 1 : Math.min(Math.max(remaining, 1), 6);
+  // The backend order API is one-ticket-per-order in the MVP. Keep the UI
+  // consistent even when a deep link passes `qty=2`.
+  const effectiveQuantity = live ? 1 : quantity;
+  const subtotal = ticketType.priceCkb * effectiveQuantity;
   const fee = 0;
   const total = subtotal + fee;
 
@@ -81,9 +86,10 @@ export function CheckoutPage({ slug }: { slug: string }) {
     const order = createOrder({
       eventId: event.id,
       ticketTypeId: ticketType.id,
-      quantity,
+      quantity: effectiveQuantity,
       holderName: name,
       holderEmail: email,
+      live,
     });
     navigate(`/pay/${order.id}`);
   };
@@ -150,21 +156,26 @@ export function CheckoutPage({ slug }: { slug: string }) {
                   type="button"
                   aria-label="Decrease quantity"
                   onClick={() => setQuantity((value) => parseQuantity(String(value - 1), maxQuantity))}
-                  disabled={quantity <= 1}
+                  disabled={effectiveQuantity <= 1}
                 >
                   <Minus size={15} />
                 </button>
-                <span>{quantity}</span>
+                <span>{effectiveQuantity}</span>
                 <button
                   type="button"
                   aria-label="Increase quantity"
                   onClick={() => setQuantity((value) => parseQuantity(String(value + 1), maxQuantity))}
-                  disabled={quantity >= maxQuantity}
+                  disabled={effectiveQuantity >= maxQuantity}
                 >
                   <Plus size={15} />
                 </button>
               </div>
             </div>
+            {live && (
+              <p className="summary-note">
+                Live Fiber checkout currently issues one ticket per order.
+              </p>
+            )}
             {remaining <= 12 && (
               <p className="checkout-scarcity">Only {remaining} of this ticket type left.</p>
             )}
@@ -234,7 +245,7 @@ export function CheckoutPage({ slug }: { slug: string }) {
             <dl className="summary-lines">
               <div>
                 <dt>
-                  {ticketType.name} × {quantity}
+                  {ticketType.name} × {effectiveQuantity}
                 </dt>
                 <dd>{subtotal === 0 ? "Free" : formatCkb(subtotal)}</dd>
               </div>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   formatCkb,
@@ -7,6 +7,7 @@ import {
   shortAddress,
 } from "../lib/format";
 import { qrMatrix } from "../lib/qr";
+import { getBackendTicket, ticketStatusFromBackend } from "../lib/checkoutApi";
 import { Link } from "../router";
 import { useApp } from "../store/AppStore";
 import {
@@ -47,10 +48,31 @@ function TicketQr({ value }: { value: string }) {
 }
 
 export function TicketPage({ ticketId }: { ticketId: string }) {
-  const { findTicket, findEventById } = useApp();
+  const { findTicket, findEventById, setTicketStatus } = useApp();
   const [copied, setCopied] = useState(false);
   const ticket = findTicket(ticketId);
   const event = ticket ? findEventById(ticket.eventId) : undefined;
+
+  useEffect(() => {
+    if (!ticket || ticket.status !== "ISSUING") return;
+    let cancelled = false;
+    const refresh = async () => {
+      try {
+        const { ticket: backend } = await getBackendTicket(ticket.id);
+        if (cancelled) return;
+        const mapped = ticketStatusFromBackend(backend.status);
+        if (mapped !== ticket.status) setTicketStatus(ticket.id, mapped);
+      } catch {
+        // Issuing state stays visible; the next poll or page reload retries.
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 4000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [ticket, setTicketStatus]);
 
   if (!ticket) {
     return (
@@ -72,6 +94,7 @@ export function TicketPage({ ticketId }: { ticketId: string }) {
   const type = event?.ticketTypes.find((entry) => entry.id === ticket.ticketTypeId);
   const checkedIn = ticket.status === "CHECKED_IN";
   const voided = ticket.status === "VOID";
+  const issuing = ticket.status === "ISSUING";
 
   const copyCode = async () => {
     try {
@@ -105,8 +128,8 @@ export function TicketPage({ ticketId }: { ticketId: string }) {
               <Badge tone="lime">
                 <Sparkles size={13} /> Reune pass
               </Badge>
-              <Badge tone={checkedIn ? "neutral" : voided ? "warn" : "ink"}>
-                {checkedIn ? "Checked in" : voided ? "Void" : "Valid"}
+              <Badge tone={checkedIn ? "neutral" : voided ? "warn" : issuing ? "neutral" : "ink"}>
+                {checkedIn ? "Checked in" : voided ? "Void" : issuing ? "Issuing" : "Valid"}
               </Badge>
             </div>
           </div>
@@ -194,6 +217,12 @@ export function TicketPage({ ticketId }: { ticketId: string }) {
                   <span>Already scanned</span>
                 </div>
               )}
+              {issuing && (
+                <div className="ticket-qr-overlay">
+                  <Clock size={30} />
+                  <span>Issuing on CKB</span>
+                </div>
+              )}
               {voided && (
                 <div className="ticket-qr-overlay ticket-qr-void">
                   <Shield size={30} />
@@ -208,7 +237,15 @@ export function TicketPage({ ticketId }: { ticketId: string }) {
           <div className="ticket-stub-perf" aria-hidden="true" />
 
           <div className="ticket-stub-bottom">
-            {checkedIn && ticket.checkedInAt ? (
+            {issuing ? (
+              <div className="ticket-status-note ticket-status-issuing">
+                <Clock size={16} />
+                <span>
+                  <strong>Issuing on CKB</strong>
+                  <small>Payment confirmed — finalizing your ticket</small>
+                </span>
+              </div>
+            ) : checkedIn && ticket.checkedInAt ? (
               <div className="ticket-status-note ticket-status-checked">
                 <Clock size={16} />
                 <span>

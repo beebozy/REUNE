@@ -76,6 +76,10 @@ export function deriveMetadataHash(input: {
 /**
  * Canonical Type ID: blake2b(serialized first CellInput || ticket output index
  * as u64 LE). Mirrors ckb-std `validate_type_id` on the mint path.
+ *
+ * CKB's molecule `CellInput` layout is `since: u64 || previous_output.tx_hash:
+ * Byte32 || previous_output.index: u32`, all little-endian. The since field
+ * comes FIRST, not after the outpoint.
  */
 export function deriveTypeId(
   firstInput: { txHash: string; index: bigint | number; since?: bigint | number },
@@ -92,12 +96,19 @@ export function deriveTypeId(
     throw new IssuanceError("first input index is out of range.");
   }
   const since = BigInt(firstInput.since ?? 0);
+  if (since < 0n || since > 0xffffffffffffffffn) {
+    throw new IssuanceError("first input since is out of range.");
+  }
+  const outIndex = BigInt(outputIndex);
+  if (outIndex < 0n || outIndex > 0xffffffffffffffffn) {
+    throw new IssuanceError("ticket output index is out of range.");
+  }
 
-  const preimage = Buffer.alloc(32 + 4 + 8 + 8);
-  Buffer.from(txHash, "hex").copy(preimage, 0);
-  preimage.writeUInt32LE(Number(index), 32);
-  preimage.writeBigUInt64LE(since, 36);
-  preimage.writeBigUInt64LE(BigInt(outputIndex), 44);
+  const preimage = Buffer.alloc(8 + 32 + 4 + 8);
+  preimage.writeBigUInt64LE(since, 0);
+  Buffer.from(txHash, "hex").copy(preimage, 8);
+  preimage.writeUInt32LE(Number(index), 40);
+  preimage.writeBigUInt64LE(outIndex, 44);
   return ckbBlake2b256(preimage);
 }
 

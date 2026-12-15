@@ -202,9 +202,13 @@ function parseInvoiceTerms(
       retryable: false,
     });
   }
+  // Fiber uses HRP `fibt` / `fibd` (not bech32 `fibt1`/`fibd1`): the next
+  // character after the HRP is data, so a valid testnet invoice can start with
+  // `fibt6…`, `fibtp…`, etc. The `invoice.currency` check below remains the
+  // authoritative currency assertion.
   if (
     !raw.invoice_address.startsWith(
-      expectedCurrency === "Fibt" ? "fibt1" : "fibd1",
+      expectedCurrency === "Fibt" ? "fibt" : "fibd",
     )
   ) {
     throw new FiberNodeError(
