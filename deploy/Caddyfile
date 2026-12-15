@@ -1,0 +1,6 @@
+# HTTPS termination for the Reune API. The domain comes from deploy/.env
+# (API_DOMAIN); DNS must point at the VPS before Caddy can obtain a cert.
+{$API_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy api:8787
+}

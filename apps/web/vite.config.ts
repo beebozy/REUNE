@@ -45,4 +45,25 @@ export default defineConfig({
       },
     },
   },
+  preview: {
+    host: "127.0.0.1",
+    port: 4173,
+    strictPort: true,
+    // Same `/api` proxy for the built preview, exposed through a temporary
+    // HTTPS tunnel for testers (Cloudflare quick tunnel / localhost.run).
+    proxy: {
+      "/api": {
+        target: "http://127.0.0.1:8787",
+        changeOrigin: false,
+      },
+    },
+    allowedHosts: [
+      ".trycloudflare.com",
+      ".lhr.life",
+      ".localhost.run",
+      ".ngrok-free.app",
+      ".pinggy.net",
+      ".pinggy-free.link",
+    ],
+  },
 });

@@ -1,0 +1,10 @@
+{
+  "buildCommand": "pnpm --filter @reune/web build",
+  "outputDirectory": "apps/web/dist",
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+
+# Rendered node configs and local key material
+config/lsp/config.yml
+config/lsp/biscuit-private-key
+config/lsp/biscuit-public-key
+config/lsp/operator-token
+config/lsp/operator.bc
+config/merchant/config.yml
+data/

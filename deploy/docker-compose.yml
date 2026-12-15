@@ -1,0 +1,170 @@
+# Reune backend stack for a single Linux VPS.
+# Frontend stays on Vercel; everything else runs here.
+#
+# Usage (from deploy/):
+#   ./scripts/setup.sh
+#   docker compose up -d postgres
+#   docker compose run --rm api pnpm --filter @reune/api db:migrate
+#   docker compose run --rm api pnpm --filter @reune/api db:seed-demo
+#   docker compose run --rm api pnpm --filter @reune/api db:record-deployment
+#   docker compose up -d --build
+#   ./scripts/bootstrap-fiber.sh
+
+x-app-build: &app-build
+  image: reune-app:local
+  build:
+    context: ..
+    dockerfile: deploy/docker/app.Dockerfile
+
+x-fnn-build: &fnn-build
+  image: reune-fnn:v0.11.0-rc1
+  build:
+    context: docker
+    dockerfile: fnn.Dockerfile
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in deploy/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in deploy/.env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  lsp:
+    <<: *fnn-build
+    restart: unless-stopped
+    command: ["-d", "/data", "-c", "/config/config.yml"]
+    environment:
+      FIBER_SECRET_KEY_PASSWORD: ${LSP_FIBER_KEY_PASSWORD:?set LSP_FIBER_KEY_PASSWORD in deploy/.env}
+      RUST_LOG: info
+    ports:
+      # Public Fiber P2P for the trampoline node.
+      - "8228:8228"
+      # Operator/tenant JSON-RPC: loopback only (API reaches it over compose DNS).
+      - "127.0.0.1:8227:8227"
+    volumes:
+      - ./data/lsp:/data
+      - ./config/lsp:/config:ro
+
+  merchant-node:
+    <<: *fnn-build
+    restart: unless-stopped
+    command: ["-d", "/data", "-c", "/config/config.yml"]
+    environment:
+      FIBER_SECRET_KEY_PASSWORD: ${MERCHANT_FIBER_KEY_PASSWORD:?set MERCHANT_FIBER_KEY_PASSWORD in deploy/.env}
+      RUST_LOG: info
+    ports:
+      # Public Fiber P2P for the standalone merchant node.
+      - "8328:8328"
+      # Merchant node RPC: loopback only (worker reaches it over compose DNS).
+      - "127.0.0.1:8327:8327"
+    volumes:
+      - ./data/merchant:/data
+      - ./config/merchant:/config:ro
+
+  merchant-worker:
+    <<: *app-build
+    restart: unless-stopped
+    command: ["pnpm", "--filter", "@reune/merchant", "start"]
+    environment:
+      MERCHANT_PORT: "8790"
+      MERCHANT_HOST: "0.0.0.0"
+      MERCHANT_API_SECRET: ${MERCHANT_API_SECRET:?set MERCHANT_API_SECRET in deploy/.env}
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      MERCHANT_FIBER_RPC_URL: http://merchant-node:8327
+      MERCHANT_FIBER_NETWORK: testnet
+      MERCHANT_INVOICE_EXPIRY_SECONDS: "900"
+      MERCHANT_INVOICE_FINAL_EXPIRY_DELTA_MS: "9600000"
+      UDT_ENABLED: ${UDT_ENABLED:-false}
+    ports:
+      - "127.0.0.1:8790:8790"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      merchant-node:
+        condition: service_started
+
+  api:
+    <<: *app-build
+    restart: unless-stopped
+    command: ["pnpm", "--filter", "@reune/api", "start"]
+    environment:
+      PORT: "8787"
+      HOST: "0.0.0.0"
+      WEB_ORIGIN: ${WEB_ORIGIN:?set WEB_ORIGIN in deploy/.env}
+      LSP_RPC_URL: http://lsp:8227
+      OPERATOR_TOKEN: ${OPERATOR_TOKEN:?set OPERATOR_TOKEN in deploy/.env}
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      MERCHANT_WORKER_URL: http://merchant-worker:8790
+      MERCHANT_API_SECRET: ${MERCHANT_API_SECRET:?set MERCHANT_API_SECRET in deploy/.env}
+      CHECKIN_TOKEN: ${CHECKIN_TOKEN:?set CHECKIN_TOKEN in deploy/.env}
+      CKB_NETWORK: testnet
+      CKB_RPC_URL: ${CKB_RPC_URL:-}
+      UDT_ENABLED: ${UDT_ENABLED:-false}
+    ports:
+      - "127.0.0.1:8787:8787"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      lsp:
+        condition: service_started
+      merchant-worker:
+        condition: service_started
+
+  api-worker:
+    <<: *app-build
+    restart: unless-stopped
+    command: ["pnpm", "--filter", "@reune/api", "worker"]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      MERCHANT_WORKER_URL: http://merchant-worker:8790
+      MERCHANT_API_SECRET: ${MERCHANT_API_SECRET:?set MERCHANT_API_SECRET in deploy/.env}
+      UDT_ENABLED: ${UDT_ENABLED:-false}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      merchant-worker:
+        condition: service_started
+
+  issuer-worker:
+    <<: *app-build
+    restart: unless-stopped
+    command: ["pnpm", "--filter", "@reune/api", "worker:issuer"]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      CKB_NETWORK: testnet
+      CKB_RPC_URL: ${CKB_RPC_URL:-}
+      ISSUER_PRIVATE_KEY: ${ISSUER_PRIVATE_KEY:?set ISSUER_PRIVATE_KEY in deploy/.env}
+      ISSUER_ENABLE_BROADCAST: ${ISSUER_ENABLE_BROADCAST:-false}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN in deploy/.env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - api
+
+volumes:
+  postgres-data:
+  caddy-data:
+  caddy-config:
