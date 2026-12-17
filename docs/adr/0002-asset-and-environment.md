@@ -1,6 +1,6 @@
 # ADR-0002: Payment Asset and Environment
 
-- Status: **Approved**
+- Status: **Superseded for Phase B by ADR-0011 (approved 2026-12-17)**; native CKB on testnet (`Fibt`) remains the default asset and fallback until a UDT canary passes V13 and is explicitly enabled
 - Date: 2026-12-09
 
 ## Context
@@ -29,4 +29,7 @@ integer shannons. No stablecoin, UDT, RGB++, or mainnet deployment in the MVP.
 - Fee budgeting is in shannons; the payer pays routing fees.
 - Mainnet migration requires a separate decision, audit, and custody design.
 - The data model stores `currency = 'Fibt'` so a future asset change is explicit,
-  not implicit.
+  not implicit. ADR-0011 (approved 2026-12-17) extends this with an
+  operator-controlled testnet UDT allow-list behind `UDT_ENABLED`, without
+  changing or redeploying the ticket contract; native CKB stays the default and
+  UDTs remain disabled until V13 validation and explicit activation.

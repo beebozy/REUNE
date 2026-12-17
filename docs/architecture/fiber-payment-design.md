@@ -257,10 +257,14 @@ Settlement is verified from the **merchant node**:
    order (`Fibt`, exact shannons).
 4. Only then transition the order to `PAID`.
 
-> **Proposed multi-asset extension (not approved).** Under ADR-0011, step 3 also
-> verifies `udt_type_script` against the order's asset (null for CKB). A CKB
-> channel must not satisfy a UDT invoice, and a different UDT must not satisfy
-> the selected asset. See `docs/architecture/multi-asset-payments.md` §5.3.
+> **Approved multi-asset extension, activation gated (ADR-0011, 2026-12-17).**
+> Step 3 also verifies `udt_type_script` against the order's asset (null for CKB).
+> A CKB channel must not satisfy a UDT invoice, and a different UDT must not
+> satisfy the selected asset. Testnet allow-listed UDTs require no new ticket
+> contract deployment/change and stay disabled behind `UDT_ENABLED=false` until
+> V13 passes and an asset is registered/enabled. Merchant inbound-liquidity
+> selection must become asset/channel-scoped before any UDT is enabled. See
+> `docs/architecture/multi-asset-payments.md` §5.3.
 
 Never accept as proof:
 

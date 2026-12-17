@@ -156,10 +156,13 @@ sequenceDiagram
 The detailed flow, states, and failure handling are in
 `ticket-purchase-flow.md`.
 
-> **Proposed multi-asset extension (not approved).** Under ADR-0011, the invoice
-> and verification steps are scoped to an `asset_id`; the API verifies the
-> invoice's `udt_type_script` as well as hash, amount, and currency. The ticket
-> Cell and issuance flow are unchanged. See
+> **Approved multi-asset extension, activation gated (ADR-0011, 2026-12-17).**
+> The invoice and verification steps are scoped to an `asset_id`; the API
+> verifies the invoice's `udt_type_script` as well as hash, amount, and currency.
+> Testnet allow-listed UDTs are approved with **no new ticket contract deployment
+> or change**; the ticket Cell and issuance flow are unchanged. Native CKB stays
+> the default and UDTs remain disabled behind `UDT_ENABLED=false` until V13 passes
+> and an asset is explicitly enabled. See
 > `docs/architecture/multi-asset-payments.md`.
 
 ## 5. Component map

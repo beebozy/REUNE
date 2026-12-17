@@ -5,6 +5,8 @@
 Reune is a community-first event ticketing platform built for the **Fiber Product Hackathon**. Organizers create and publish events, sell tickets, and manage door check-in. Attendees discover events, pay through the **Fiber Network**, and receive a verifiable, non-transferable digital ticket backed by a **CKB Cell**.
 
 > **Status:** testnet MVP. Reune runs on CKB testnet and Fiber testnet (`Fibt`) with a Reune-operated Hosted LSP and a dedicated Reune merchant Fiber node. It is not mainnet-ready.
+>
+> **Demo infrastructure note:** The Hosted LSP, merchant Fiber node, PostgreSQL, API, job workers, issuer worker, and the API tunnel all run on the Reune operator's **laptop**, not in the cloud. The Vercel frontend (`https://reune-vert.vercel.app/`) and the API tunnel only work while the operator's laptop is online, all nodes/services are running, and the required local service ports/tunnel are exposed. If the frontend loads but API calls fail, the laptop/nodes are offline, a port is not exposed, or the one-hour tunnel expired — contact the operator to bring the stack up and share a fresh tunnel URL.
 
 ---
 
@@ -88,7 +90,7 @@ Event ticketing is often fragmented and hard to trust:
    - **no spending of an existing ticket Cell** — tickets are non-transferable.
 3. The transaction is signed and persisted before broadcast so a retry resumes the same transaction instead of minting a second ticket. The worker broadcasts, waits for commitment, and marks the ticket `ISSUED` only after the transaction commits.
 4. The ticket payload is 121 bytes of fixed-size on-chain data (event id, ticket type id, ticket uid, issued time, metadata hash). No attendee name, email, or other PII is written on-chain. The ticket Cell currently uses **313 CKB** of storage capacity (minimum for the observed JoyID lock + 121-byte data + type script), funded by the issuer wallet; that capacity is non-spendable in the current ticket lifecycle model.
-5. `GET /api/tickets/:id/verification` reads the live CKB Cell/transaction and runs the official-ticket predicate: known deployment/code hash, pinned issuer, recipient, args, data, live/committed status, and minimum confirmations. The ticket page displays the verification result.
+5. `GET /api/tickets/:id/verification` reads the live CKB Cell/transaction and runs the official-ticket predicate: known deployment/code hash, pinned issuer, recipient, args, data, live/committed status, and minimum confirmations. The response includes the **CKB transaction hash** (`txHash`), outpoint, and confirmation count, and the ticket page displays the verification result including the full transaction hash.
 
 ### 5. QR-code check-in and duplicate prevention
 
@@ -287,7 +289,48 @@ The topology is recorded in [`docs/adr/0001-merchant-topology.md`](docs/adr/0001
 
 ## Features
 
-#
+### Implemented in the repository
+
+- **Event discovery**
+  - Public `GET /api/events` and `GET /api/events/:idOrSlug` returning published events, organizer info, ticket types, live inventory (`capacity`, `reserved`, `sold`, `remaining`), and active testnet CKB prices.
+  - Frontend discovery/detail flow merges live backend inventory into mapped paid events and includes published backend-native organizer events.
+- **Fiber payments**
+  - JoyID/CCC browser wallet login, hosted tenant registration through the API (operator token stays server-side), external-funded private Fiber channel opening/reuse, channel readiness polling, invoice payment, and channel cooperative close.
+  - Merchant worker invoice creation with validation (`fibt...` invoice, amount, currency, asset, expiry) and merchant-node inbound liquidity check.
+  - Hosted LSP proxy with tenant-token method allowlist; `shutdown_channel` supported for tenant cooperative close.
+- **Authoritative settlement verification**
+  - Merchant-side `Paid` verification matched against order hash/amount/currency/asset snapshot before fulfillment.
+  - Reservation expiry, payment reconciliation jobs, late payment handling, idempotent invoice creation, transactional order/payment/ticket transitions.
+- **CKB tickets**
+  - Rust ticket type script (`packages/ticket-script`) compiled to `riscv64imac-unknown-none-elf`, tested with `ckb-testtool` against the real binary.
+  - Ticket script deployed on CKB testnet (`data2`, active deployment recorded in `packages/ticket-script/deployment/db-record.json`); issuer worker builds/signs/persists/broadcasts/confirms ticket Cell issuance.
+  - Official ticket verifier reads live CKB Cells and validates deployment, issuer, recipient, args, data, commitment, confirmations; API `GET /api/tickets/:id/verification` and ticket page proof display.
+- **QR check-in**
+  - Server-signed static QR tokens (`POST /api/tickets/:id/qr`) using HMAC-SHA-256 over ticket/event/order/expiry/nonce payload with no PII.
+  - Staff-authenticated check-in routes (`POST /api/check-in`, `POST /api/tickets/:id/check-in`), single-use database transition, replay/expiry/state rejection, scanner UI integration with staff token prompt.
+- **Organizer accounts and events**
+  - Wallet-based session auth (`POST /api/auth/challenge`, `POST /api/auth/verify`, `GET /api/auth/me`, `POST /api/auth/logout`); one-time challenges; opaque bearer tokens stored hashed; 7-day sessions.
+  - Organizer allowlist (`organizer_wallets`) with operator CLI (`db:approve-organizer --address <ckt1...> [--revoke]`).
+  - Organizer event APIs: list/get/create/update events, publish/unpublish/cancel status, ticket types with prices/capacity/perks, validation, inventory constraints (`capacity >= reserved + sold`), and per-event stats (`paidOrders`, `ticketsIssued`, `checkedIn`).
+  - Creator login via JoyID wallet in the frontend; dashboard/editor/manage pages use the live organizer API when logged in with an organizer wallet.
+- **Fiber channel UX**
+  - `/fiber` page with wallet/tenant identity, channel list, state, local/remote balances, funding outpoint/shutdown tx, load/refresh, and cooperative close confirmation.
+  - Custom in-app dialogs for passphrase setup/unlock, open channel, payment confirmation (amount + fee budget), and close channel.
+- **Operational scripts**
+  - `deploy/` Docker Compose stack (Postgres, LSP, merchant node, merchant worker, API, API job worker, issuer worker, Caddy), node CKB key/config/Biscuit setup, bootstrap channel script, health checks, Caddyfile, Vercel serverless API proxy.
+  - `scripts/share-local.sh` for local preview + tunnel sharing.
+  - API rate limiting for public routes; forward-only Drizzle migrations; seed/demo scripts; validation harness (`validation/`).
+
+### Partially implemented / demo-only surfaces
+
+- **Frontend catalog/account fallback:** the product UI keeps rich local demo catalog data and localStorage state. Paid events mapped in `apps/web/src/product/lib/liveCatalog.ts` use the real API/Fiber flow; free tickets, unlisted demo rows, and demo attendee/creator accounts still use the local simulated path. Public backend organizer events are merged into the store, but some UI areas still rely on local demo data.
+- **Organizer reporting:** backend returns basic per-event stats and inventory; dashboard/manage attendee lists and some metrics still use local demo tickets/orders rather than complete server-backed reporting.
+- **Scanner UI:** server-side check-in and signed token API are implemented; the ticket visual uses a deterministic pseudo-QR renderer (not a standards-compliant QR encoder), and the scanner UI expects typed/pasted codes/tokens with a staff token prompt rather than camera QR decoding.
+- **Wallet-based attendee account UI:** auth challenge/verify APIs and organizer wallet login are implemented; attendee checkout uses JoyID-signed checkout intents, while the local demo attendee/creator accounts remain for demo surfaces. Full production session/account UI for attendees is still emerging.
+- **Ticket lifecycle cancellation/reissuance:** event publish/cancel and ticket states exist in schema/domain; there is no complete attendee ticket cancellation/reissuance UI/API or inventory release flow yet. Check-in is off-chain; existing ticket Cell capacity is not reclaimed.
+- **Merchant event delivery:** settlement detection uses merchant-node polling through jobs/frontend refresh loops rather than a production webhook/event subscription.
+- **Multi-asset / UDT:** the payment-asset seams are implemented (operator-curated asset registry, per-asset `ticket_type_prices`, asset-aware merchant invoice creation/get, and settlement checks for currency + `udt_type_script` + amount + hash + `Paid`). ADR-0011 is now **approved for testnet allow-listed UDTs without deploying or changing the ticket contract** — the ticket script, args, and 121-byte payload stay unchanged. Activation remains gated: `UDT_ENABLED=false`, no UDT asset is seeded/enabled, merchant inbound-liquidity checks are still CKB-wide rather than channel-asset-scoped, browser UDT channel funding/UI is not implemented, and the V13 testnet UDT channel/invoice/settlement validation has not run yet. Native CKB testnet (`Fibt`) is the only enabled asset today.
+- **Deployment:** VPS Compose files and scripts are provided. The public demo frontend is deployed at **https://reune-vert.vercel.app/**; its API tunnel is temporary (about one hour per session) and available upon request, and staff credentials are supplied privately (see [For Hackathon Judges](#for-hackathon-judges)).
 
 ### Planned
 
@@ -302,6 +345,8 @@ See [Roadmap](#roadmap).
 > **Public frontend:** https://reune-vert.vercel.app/
 >
 > **API tunnel:** available upon request. The demo backend is exposed through a temporary HTTPS tunnel that lasts **about one hour** at a time. If the page loads but API calls fail, the tunnel has likely expired — ask the Reune team for a fresh tunnel URL. Do not commit tunnel URLs, private keys, tokens, or credentials.
+>
+> **The nodes run on the Reune operator's laptop.** The Hosted LSP, merchant Fiber node, PostgreSQL, API, job workers, issuer worker, and tunnel all run locally, not on Vercel. Before using the Vercel link or API tunnel, make sure the operator is online with the laptop running, all nodes/services up, and the required ports/tunnel exposed (`8787` API, `8227` LSP RPC, `8327` merchant RPC, `8790` merchant worker, `5432` PostgreSQL locally; the public API/frontend route must be exposed through the tunnel). If the frontend loads but API calls fail or time out, the operator's laptop/nodes are offline, a port/tunnel is not exposed, or the one-hour tunnel expired — contact the operator to restart the stack and share a fresh tunnel URL.
 >
 > The hosted frontend calls same-origin `/api/*`, which its Vercel serverless proxy forwards to the current API tunnel (`REUNE_API_TUNNEL_URL` in the Vercel project). For direct API checks, use the frontend origin while the proxy is active, or use the current tunnel URL supplied by the team on request. For a fully independent run, follow [Running the full infrastructure yourself](#running-the-full-infrastructure-yourself).
 
@@ -319,7 +364,7 @@ Judges test on **testnet only**. No real funds are involved.
 
 ### Judge testing flow (attendee / payment)
 
-1. Open **https://reune-vert.vercel.app/** in a desktop browser (Chrome, Brave, or Firefox). If API-backed actions fail because the short-lived tunnel expired, ask the Reune team for a fresh tunnel URL (available upon request).
+1. First confirm the Reune operator is online and running the local nodes/services with the required ports and tunnel exposed on their laptop. Open **https://reune-vert.vercel.app/** in a desktop browser (Chrome, Brave, or Firefox). If API-backed actions fail, the operator's laptop/nodes may be offline or the short-lived tunnel expired — ask the Reune team to restart the stack and provide a fresh tunnel URL (available upon request).
 2. Choose a **paid** event/ticket type (for example, seeded **Founders Breakfast**, **Neon Frequencies**, or **CKB Builders Night**).
 3. Continue to checkout, connect a **JoyID testnet wallet** funded with testnet CKB. Approve JoyID prompts; create/unlock the local Fiber channel passphrase when asked.
    - First-time users may register a hosted tenant and open a Fiber channel; keep the tab open while this completes.
@@ -327,16 +372,62 @@ Judges test on **testnet only**. No real funds are involved.
 4. Confirm the ticket payment. The custom **Fiber payment** dialog shows ticket amount, max routing fee, and source of funds (channel local balance).
 5. Wait for the merchant node to report `Paid`; the app then shows the ticket issuing on CKB and finally `ISSUED`.
 6. Open the ticket page. Check:
-   - **Verified on CKB** with confirmation count and tx hash.
+   - **Verified on CKB** with confirmation count and the **full CKB transaction hash** displayed on the ticket pass (also returned as `txHash` / `outpoint.txHash` by `GET /api/tickets/:id/verification`). The issuance transaction hash is also present on the ticket record as `issuanceTxHash`.
    - QR pass rendered from the server-signed admission token.
    - `/fiber` shows your channel local balance, remote/LSP balance, state, and identifiers.
 7. Optional: on `/fiber`, test **Close channel & return balance** with the confirmation card; only your remaining local balance returns after closing confirmation on CKB; spent ticket payments are not refunded.
-8. **Note** All this must be done, while, the node wil be ran by me or expose my tunnel 
 
+### Judge testing checklist
 
+| Check | How to verify | Expected result |
+|---|---|---|
+| **Payment initiation** | Select paid ticket, sign checkout intent, confirm Fiber payment dialog | Backend creates order (`RESERVED` → `PAYMENT_PENDING`), returns `fibt...` invoice + `0x...` payment hash; JoyID/payment flow asks for confirmation |
+| **Merchant payment receipt** | Wait for payment flow to complete | Merchant worker/node reports invoice `Paid`; order transitions to `PAID`; browser success alone is not treated as proof |
+| **Settlement verification** | Inspect order status/API/UI after payment | Reune verifies merchant `Paid` plus matching payment hash, amount, currency (`Fibt`), asset snapshot; `POST /api/payments/:paymentHash/refresh` returns `invoiceStatus: "Paid"` |
+| **CKB ticket issuance** | Wait for ticket page to finish issuing | Issuer worker broadcasts ticket transaction; ticket reaches `ISSUED` after committed tx + live Cell |
+| **Ownership / verification** | Open ticket page or call `GET /api/tickets/:id/verification` | `verified: true`, confirmation count ≥ 3, **full `txHash` and `outpoint.txHash` returned and displayed on the ticket page**; ticket Cell lock matches attendee wallet |
+| **QR issuance** | Open ticket page / call `POST /api/tickets/:id/qr` | Server returns `reuneqr.v1...` signed token + expiry; no PII in payload |
+| **QR check-in** | Use scanner UI on `/scan` (creator session + staff token prompt) or API `POST /api/check-in` with `Authorization: Bearer <CHECKIN_TOKEN_PROVIDED_PRIVATELY>` and token body | First valid redemption returns `ok: true`, ticket `CHECKED_IN`, `checkedInAt` |
+| **Duplicate redemption prevention** | Submit same signed token/ticket again | `409 ALREADY_CHECKED_IN`; ticket stays checked in; no second admission |
+| **Forgery/expiry rejection** | Tamper token / submit expired token | `401 INVALID_SIGNATURE` or `401 TOKEN_EXPIRED` (or invalid-token `400`); no check-in state change |
+| **Channel balance + close (optional)** | Open `/fiber`; load channel; inspect local/remote balances; request close | Confirm dialog shows your balance, fee, returned amount, LSP balance; cooperative close confirms on CKB; local balance returns to JoyID lock after confirmation |
+| **Organizer flow (optional, allowlist required)** | `/login?role=creator` → connect approved JoyID wallet → dashboard/editor/manage | Wallet session authenticates; create/edit/publish/cancel event; public event appears when published; API rejects unapproved wallets with `403 ORGANIZER_FORBIDDEN` |
 
+### Useful API checks for judges
 
-> The API tunnel is temporary (about one hour per session). If the frontend loads but API requests fail or time out, the tunnel may have expired — request a fresh tunnel URL from the team. Endpoint behavior is also implemented by the local/VPS API; see [API overview](#api-overview). Rate limits apply to public routes; if you receive `429 rate_limited`, wait for the `retryAfterSeconds` window and retry.
+By default these commands use the public frontend origin, whose serverless proxy forwards `/api/*` to the current API tunnel. If the team gives you a direct tunnel URL on request, set `BASE_URL` to that URL instead.
+
+```sh
+BASE_URL="https://reune-vert.vercel.app"
+
+# Service health
+curl -sS "$BASE_URL/api/health"
+# -> {"ok":true}
+
+# Enabled testnet assets (CKB only by default)
+curl -sS "$BASE_URL/api/assets?network=testnet"
+
+# Published events + live inventory/prices
+curl -sS "$BASE_URL/api/events"
+
+# A single published event by slug or UUID
+curl -sS "$BASE_URL/api/events/founders-breakfast"
+
+# Ticket on-chain verification (replace with an issued ticket UUID)
+curl -sS "$BASE_URL/api/tickets/<TICKET_ID>/verification"
+
+# Mint a signed QR admission token for an issued ticket
+curl -sS -X POST "$BASE_URL/api/tickets/<TICKET_ID>/qr" \
+  -H "content-type: application/json" -d '{}'
+
+# Staff check-in with the signed token (token value never committed)
+curl -sS -X POST "$BASE_URL/api/check-in" \
+  -H "content-type: application/json" \
+  -H "authorization: Bearer <CHECKIN_TOKEN_PROVIDED_PRIVATELY>" \
+  -d '{"token":"reuneqr.v1..."}'
+```
+
+> The API tunnel is temporary (about one hour per session) and depends on the Reune operator's laptop keeping the nodes/services running with ports exposed. If the frontend loads but API requests fail or time out, the operator's laptop/nodes may be offline or the tunnel may have expired — request a fresh tunnel URL/restart from the team. Endpoint behavior is also implemented by the local/VPS API; see [API overview](#api-overview). Rate limits apply to public routes; if you receive `429 rate_limited`, wait for the `retryAfterSeconds` window and retry.
 
 ### Notes for testers
 
@@ -580,7 +671,7 @@ All files below have checked-in `.env.example` templates. Values must be supplie
 | `CKB_RPC_URL` | CKB testnet RPC for verification/issuance | `https://testnet.ckb.dev/rpc` (or your endpoint) |
 | `ISSUER_PRIVATE_KEY` | Issuer wallet key matching pinned ticket deployment issuer lock hash | **Only** issuer process needs it; testnet only |
 | `ISSUER_ENABLE_BROADCAST` | Explicit opt-in for signing/broadcasting issuance | `true` for issuer worker; `false` otherwise |
-| `UDT_ENABLED` | Multi-asset feature flag (unapproved; keep off) | `false` |
+| `UDT_ENABLED` | Multi-asset feature flag. ADR-0011 now approves allow-listed testnet UDTs without changing the ticket contract, but activation stays gated by V13 validation; keep `false` until a UDT asset is selected/configured and the spike passes | `false` |
 
 ### `apps/web/.env`
 
@@ -615,7 +706,7 @@ All files below have checked-in `.env.example` templates. Values must be supplie
 | `MERCHANT_FIBER_NETWORK` | `testnet` or `devnet` | `testnet` |
 | `MERCHANT_INVOICE_EXPIRY_SECONDS` | Invoice expiry | `900` (10–15 min recommended) |
 | `MERCHANT_INVOICE_FINAL_EXPIRY_DELTA_MS` | Fiber final expiry delta | `9600000` |
-| `UDT_ENABLED` | Keep false for CKB-only MVP | `false` |
+| `UDT_ENABLED` | Keep `false` until a testnet UDT asset is registered/enabled and V13 passes | `false` |
 | `MERCHANT_WORKER_ID` | Stable worker identity in logs/leases | optional |
 
 ### `deploy/.env` (VPS Compose only)
@@ -631,7 +722,7 @@ All files below have checked-in `.env.example` templates. Values must be supplie
 | `MERCHANT_API_SECRET`, `CHECKIN_TOKEN`, `QR_SIGNING_SECRET` | Internal secrets |
 | `ISSUER_PRIVATE_KEY`, `ISSUER_ENABLE_BROADCAST`, `CKB_NETWORK`, `CKB_RPC_URL` | CKB issuance config |
 | `CHANNEL_CKB` | LSP → merchant public channel capacity (merchant inbound liquidity) |
-| `UDT_ENABLED` | Keep `false` |
+| `UDT_ENABLED` | Keep `false` until an allow-listed testnet UDT asset is registered/enabled and V13 passes |
 
 ### `validation/.env` (Phase-0 harness only)
 
@@ -759,12 +850,35 @@ cd packages/ticket-script
 make test
 ```
 
+### What the tests cover
 
+- **API unit tests:** asset/amount rules, ticket payload/verifier predicates, issuance planning, merchant client, QR token signing/verification, rate limiting, chain reader mapping.
+- **API DB tests:** order creation/reservation, invoice creation, settlement verification, expiry/reconciliation jobs, deployments, event discovery routes, auth challenges/sessions/organizer allowlist/events, ticket routes including verification, QR minting, signed check-in and replay rejection.
+- **Merchant tests:** merchant node JSON-RPC client parsing and invoice service/store behaviors.
+- **Ticket script tests:** CKB-VM integration tests for issuer gating, Type ID, recipient binding, exact-one output, and non-spend.
+- **Validation harness:** [`validation/README.md`](validation/README.md) documents the headless V2/V3/V4/V4b hosted-tenant funding/payment validation path.
 
+### Latest local verification (December 2026 testnet development)
+
+- API/web typechecks and web build passed.
+- API unit tests passed (69 tests) and API database tests passed (38 tests) against the disposable `_test` database.
+- Merchant worker tests passed (13 tests).
+- Live local testnet checks verified: public event discovery, a real issued ticket's CKB verification result, signed QR token creation, and cooperative close progression on a fresh channel after fixing the close-template dependency/fee configuration.
+- Deployment scripts and Compose config were syntax/config checked; a live VPS deployment and public tester session depend on your infrastructure/tunnel being online.
 
 ---
 
+## Security considerations
 
+### Trust boundaries and keys
+
+- **Browser is untrusted.** Amounts, recipient bindings, ticket ownership, and payment claims are verified server-side. Checkout intents are wallet-signed canonical messages; sessions are wallet-challenge signed.
+- **Attendee keys stay client-side.** JoyID wallet keys and browser Fiber signer RootSigner/channel keys stay in the browser (`BrowserStorage` encrypted local storage). Reune never receives them. The LSP holds tenant protocol identity keys but cannot sign attendee channel updates.
+- **LSP operator token is server-side only.** `lsp_register_tenant` is called by the API; the browser only sees tenant-scoped RPC responses and tenant tokens. The operator RPC is never publicly exposed.
+- **Merchant node keys are server-side.** Merchant node/worker are isolated; merchant worker is loopback/private and never exposes preimages or wallet material.
+- **Issuer key isolation.** Only `issuer-worker` holds `ISSUER_PRIVATE_KEY`; it refuses to start unless the key lock hash matches the pinned ticket deployment issuer, and broadcast requires explicit `ISSUER_ENABLE_BROADCAST=true`.
+- **No PII on-chain.** Ticket Cell data is fixed-size identifiers/hashes/timestamp only; attendee names/emails never go on-chain.
+- **Secrets stay out of git.** `.env`, keys, tokens, exported keys, and node data must stay untracked; `.env.example` templates must contain placeholders only. Audit example/env files before any public release, rotate any shared secret that may have been exposed, and keep real values in a secret manager or the deployment environment.
 
 ### Payment and ticket integrity
 
@@ -784,20 +898,39 @@ make test
 
 ---
 
+## Known limitations
 
+- **Testnet MVP:** CKB/Fiber testnet only; no fiat, mainnet, production custody, or production refunds/payouts.
+- **Demo/local hybrid UI:** some free/unlisted tickets, organizer attendee lists, and legacy creator/attendee demo paths remain local simulated flows. Live paid mapped events and backend-native organizer events are wired through the API/Fiber flow.
+- **Organizer reporting is partial:** event stats exist in API responses but some dashboard/manage attendee/reporting views still use local state.
+- **QR visual and scanner:** server-signed token flow and staff check-in API are implemented; the ticket QR visual uses a deterministic pseudo-QR renderer, not a standards-compliant QR encoder, and scanner UI relies on typed/pasted codes/tokens rather than camera decoding.
+- **Cancellation/reissuance:** event status cancellation works; full attendee ticket cancellation/refund/reissuance workflow and inventory release are not complete.
+- **Settlement detection is polling:** no production webhook/event push subscription; reconciliation jobs and frontend refresh loops are the backstop.
+- **Merchant/issuer operations:** manual liquidity management, no automated rebalancing, single-node topology; issuer/refund operations are operator-managed.
+- **Multi-asset/UDT:** backend asset seams and invoice/settlement asset matching are implemented, and ADR-0011 is approved for testnet allow-listed UDTs without ticket-contract changes. UDTs remain disabled (`UDT_ENABLED=false`) until V13 channel/invoice/settlement validation, asset selection, asset-scoped merchant liquidity, and browser UDT channel/payment UI are completed.
+- **Wallet/channel storage is browser-bound:** clearing localStorage/IndexedDB loses local tenant/channel keys; old force-closed/abandoned channels may need operator handling. Reusing a browser reuses existing tenant/channel state.
+- **SDK/network config binding:** stored tenant records are bound to their original network config; changing trusted cell-deps/config can require fresh browser state/new tenant. The browser SDK is a community SDK (`fiber-lsp-sdk@0.1.1`) pinned for the hackathon; validate SDK/Fiber compatibility before upgrades.
+- **CKB ticket capacity is locked:** ticket Cells are non-spendable under the option-A lifecycle; cancellation doesn't reclaim the 313 CKB capacity. Reclaiming requires a future dual-authority lock/lifecycle script (not approved/implemented).
+- **Deployment:** VPS bundle assumes one host/static IP/Docker. The hosted demo at https://reune-vert.vercel.app/ depends on a temporary API tunnel (about one hour per session) and the team's local stack staying online; the direct tunnel URL is available upon request and is not committed. Judge credentials are supplied privately and are not stored in this repository.
 
 ---
 
 ## Roadmap
 
+### Near-term (payment reliability & operations)
+
+- Replace polling-only settlement checks with event subscription/webhooks where Fiber exposes them, alongside existing reconciliation jobs; add restart recovery checks for merchant worker/node restarts and dead-job alerting.
+- Improve observability: structured health dashboards/alerts for worker heartbeat, merchant channel readiness/remote balance, LSP tenant count, issuer balance, pending/dead jobs, and payment/issuance failures.
+- Harden liquidity operations: inbound channel monitoring, operator alerts before merchant remote balance is exhausted, documented rebalancing/replenishment runbooks.
+- Strengthen automated tests for restart/reconciliation, expired-channel cleanup, and end-to-end browser flows.
 
 ### Product & organizer features
 
 - **Cancellation and reissuance:** complete off-chain ticket cancellation/revocation/reissuance workflow with inventory release and recovery states; keep CKB Cell lifecycle rules explicit (on-chain reclamation requires future dual-authority design).
 - **Organizer analytics:** complete server-backed dashboards for sales, inventory, check-ins, paid orders, and issued tickets; replace remaining local attendee/order demo data in the creator workspace.
 - **Wallet integrations:** support additional CCC-compatible CKB signers beyond JoyID popup; add attendee wallet-session account UI and stronger organizer/scanner session controls (cookie/CSRF or equivalent hardening).
-- **Mobile support:** responsive web improvements and mobile-friendly wallet/JoyID redirect/resume flows.
-- **Refunds**
+- **Mobile support:** responsive web improvements and mobile-friendly wallet/JoyID redirect/resume flows; native apps remain out of MVP scope.
+- **Refunds:** no automated refunds in the MVP; evaluate an operator-assisted/manual testnet refund workflow with incident records, and future user-facing refund states if product scope expands.
 
 ### Infrastructure & scaling
 
@@ -807,10 +940,12 @@ make test
 
 ### Multi-asset & future credentials
 
-- **UDT/stablecoin support** 
+- **UDT/stablecoin support (ADR-0011 approved for testnet allow-list; no new ticket contract):** complete the remaining pieces — choose and register a testnet UDT type script, make merchant inbound-liquidity checks asset/channel-scoped, add operator asset tooling, implement browser UDT channel funding/balances and asset-aware checkout UI, run the V13 testnet channel/invoice/settlement spike, and document per-asset liquidity/treasury operations. Keep `UDT_ENABLED=false` and native CKB as the default until V13 and the canary pass. The ticket script, args, and 121-byte payload stay unchanged; payment asset is ledger data only, so no new contract deployment is required or planned now.
 - **POAP / Proof of Attendance Protocol integration (future, not implemented):** after check-in/organizer attestation, explore optional verifiable attendance or participation credentials (on-chain CKB Cells or off-chain signed credentials) for event attendance and community recognition, with privacy/opt-in controls and no PII on-chain. This is roadmap only — no proof-of-attendance implementation exists currently.
 
+### Explicitly out of MVP scope
 
+Native mobile apps, fiat on/off-ramps, complex payout/revenue sharing, secondary ticket marketplaces, auctions, loyalty/social features, advanced recommendation engines, multi-chain tickets, automated refunds, and microservices architecture.
 
 ---
 
@@ -837,6 +972,21 @@ Reune is released under the **MIT License**. See [`LICENSE`](LICENSE) for the fu
 
 Third-party dependencies (Fiber, `fiber-lsp-sdk`, CCC, React, Fastify, Drizzle, etc.) are governed by their own licenses; the dependency lockfiles include third-party package license metadata.
 
+---
+
+## Open items requiring team input
+
+Resolved inputs are now reflected above: public frontend URL **https://reune-vert.vercel.app/**, API tunnel available upon request (temporary, about one hour), and **MIT** license. The remaining placeholders/decisions are:
+
+1. **Judge credentials:** `<CHECKIN_TOKEN_PROVIDED_PRIVATELY>` for live scanner/check-in tests; the organizer JoyID wallet address to approve on the allowlist (or operator approval during testing); confirmation that testers have CKB testnet faucet instructions/funding. Supply these privately, never in the repository.
+2. **Temporary tunnel operations:** monitor the one-hour API tunnel during judging and refresh `REUNE_API_TUNNEL_URL` / restart the tunnel when it expires so the public frontend's `/api/*` proxy remains reachable; provide the direct tunnel URL on request.
+3. **Deployed env values:** confirm the actual deployed `VITE_CHANNEL_CKB` (local preview defaults to 1000 CKB; the earlier Vercel deployment used 5000 CKB until redeployed) and `VITE_LSP_NODE_PUBKEY` used in the Vercel build.
+4. **Public VPS credentials/host details** if the team wants the README to reference a persistent VPS deployment rather than a temporary tunnel; keep all secrets out of the repository.
+5. **Repository secret hygiene:** audit `.env.example` files before publishing to confirm every credential is a single placeholder (not a duplicated/hardcoded entry), and rotate any shared secret that may have been used outside a local environment. Keep local key files (`privkey.txt`, `exported-key`, `.env`, node data) untracked.
+6. **UDT canary inputs:** select the target testnet UDT type script and confirm the deployed LSP/merchant Fiber nodes support it, decide the ticket pricing policy per asset (fixed asset price is the MVP default), and provide testnet UDT liquidity/funding for the V13 canary. Do not deploy a new ticket contract for UDT support.
+7. **Production/mainnet decisions:** remain testnet-only until audits, custody, monitoring, refunds, legal/accounting, and infrastructure hardening are approved.
+
+---
 
 ### Documentation map
 

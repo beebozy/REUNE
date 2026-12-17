@@ -125,10 +125,12 @@ erDiagram
 > `ticket_type_prices`, `orders.asset_id` / `unit_price_units` / `total_units`,
 > and `payments.asset_id` / `amount_units` with a composite FK enforcing that a
 > payment uses its order's asset. Native CKB is the only seeded and enabled asset.
-> The CKB-only requirements below remain authoritative until ADR-0011 is approved;
-> `price_shannons` / `amount_shannons` describe the approved logical model, not the
-> current physical column names. Auth, check-in, job, and merchant SDK tables are
-> not part of this first migration.
+> Native CKB remains the default and only seeded/enabled asset; ADR-0011
+> (approved 2026-12-17) permits an operator-controlled testnet UDT allow-list
+> behind `UDT_ENABLED` without changing the ticket contract. `price_shannons` /
+> `amount_shannons` describe the earlier logical model; the physical schema uses
+> `*_units`/`asset_id`. Auth, check-in, job, and merchant SDK tables were added
+> in subsequent migrations.
 
 ### 3.1 `users`
 
@@ -627,8 +629,10 @@ do not conflate them.
    (proposed: `jobs` is sufficient for the MVP).
 5. Exact SDK `Storage` record encoding and whether all records are encrypted or
    only signer-bearing records; must match the SDK contract during V7.
-6. Multi-asset support (proposed, ADR-0011): add an `assets` registry,
-   `ticket_type_prices`, and `asset_id`/`*_units` columns. The design and
-   migration order are in `docs/architecture/multi-asset-payments.md`; the CKB
-   schema above remains canonical until ADR-0011 is approved.
+6. Multi-asset support (approved in principle, ADR-0011, gated by V13): the
+   greenfield schema already includes the `assets` registry,
+   `ticket_type_prices`, and `asset_id`/`*_units` columns with native CKB seeded
+   and `UDT_ENABLED=false`. `docs/architecture/multi-asset-payments.md` is the
+   canonical design/checklist; no new ticket contract or ticket-table payload
+   change is required for UDT support.
 

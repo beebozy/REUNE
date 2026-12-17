@@ -94,10 +94,14 @@ over its node RPC (private network). The API never imports the Fiber SDK or talk
 to the node. The default invoice mode is a normal invoice (the node generates and
 holds the preimage); a hold invoice is a per-deployment option, not per order.
 
-> **Proposed multi-asset extension (not approved).** ADR-0011 would change this
-> port to accept an `AssetRef` and `amountUnits`, and `getInvoice` would also
-> return `udtTypeScript`. The worker must reject an invoice whose asset differs
-> from the order. See `docs/architecture/multi-asset-payments.md` §7.1.
+> **Approved multi-asset extension, activation gated (ADR-0011, 2026-12-17).**
+> This port accepts/returns asset identity and `amountUnits`, and `getInvoice`
+> returns `udtTypeScript`. The worker must reject an invoice whose asset differs
+> from the order, and merchant inbound-liquidity selection must become
+> asset/channel-scoped before UDT activation. No new ticket contract deployment
+> or change is required; UDTs remain disabled (`UDT_ENABLED=false`) until V13
+> passes and an asset is registered/enabled. See
+> `docs/architecture/multi-asset-payments.md` §7.1.
 
 The merchant worker also implements the community SDK `Storage` contract on
 PostgreSQL (`merchant_sdk_records`, `merchant_sdk_locks`) so invoice/session

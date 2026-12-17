@@ -1,8 +1,16 @@
 # Multi-Asset Payments (CKB + Configured UDTs)
 
-> Status: **Proposed.** ADR-0011 is not approved. ADR-0002 (native CKB only)
-> remains authoritative until it is. This document is the change plan for a
-> UDT/RUSD phase; nothing here is implemented.
+> Status: **Approved in principle (ADR-0011 approved 2026-12-17) for testnet
+> allow-listed UDTs, gated by V13 validation and `UDT_ENABLED`.** The backend
+> asset seams and asset-aware invoice/settlement matching are implemented;
+> merchant asset-scoped liquidity selection, browser UDT channel/payment UX,
+> asset registration tooling, and testnet validation remain incomplete. Native
+> CKB remains the only enabled asset and the default.
+>
+> **Contract constraint:** no new ticket contract deployment and no ticket
+> script change. The existing deployed ticket type script, ticket args, and
+> 121-byte payload remain unchanged; the payment asset is ledger data, not
+> ticket data.
 
 This document explains what Fiber/LSP actually support, what must change in
 Reune, and which files are affected. The ticket script, ticket args, and
@@ -11,12 +19,16 @@ data.
 
 ## 1. Scope
 
-In scope when approved:
+In scope (approved by ADR-0011 on 2026-12-17; activation gated by V13 and
+explicit operator enablement):
 
-- Native CKB (unchanged) plus an operator-controlled allow-list of UDT assets.
+- Native CKB (unchanged, default) plus an operator-controlled allow-list of
+  testnet UDT assets.
 - One price per enabled asset per ticket type.
 - Asset-specific invoices, channels, settlement verification, and reporting.
 - Stablecoin pricing by operator-set price/rate; no oracle in the MVP.
+- **No ticket contract deployment:** the existing ticket script, args, and
+  121-byte payload are reused as-is for tickets paid in CKB or any UDT.
 
 Out of scope:
 
@@ -363,29 +375,32 @@ Acceptance gate for enabling an asset:
 
 ### Documentation
 
-- [x] `docs/adr/0011-multi-asset-payments.md` — proposed decision.
+- [x] `docs/adr/0011-multi-asset-payments.md` — approved decision (testnet
+      allow-list, gated by V13, no ticket contract deployment).
 - [x] `docs/architecture/multi-asset-payments.md` — this plan.
-- [ ] `docs/adr/0002-asset-and-environment.md` — mark amended/superseded only
-      after ADR-0011 is approved.
-- [ ] `docs/product/requirements.md` — FR-P3/NFR-1, add asset-selection and
-      per-asset settlement requirements.
-- [ ] `docs/architecture/fiber-payment-design.md` — §7 invoice/verification,
-      sequence diagrams, liquidity section.
-- [ ] `docs/architecture/ticket-purchase-flow.md` — asset selection, per-asset
-      states and failure matrix.
-- [ ] `docs/architecture/database-design.md` — `assets`, `ticket_type_prices`,
-      `asset_id`, `*_units`, constraints, reporting queries.
-- [ ] `docs/architecture/component-architecture.md` — `MerchantFiberPort`,
-      asset service, UI boundaries.
+- [x] `docs/adr/0002-asset-and-environment.md` — marked superseded for Phase B.
+- [x] `docs/product/requirements.md` — FR-P3/NFR-1, add asset-selection and
+      per-asset settlement requirements; activation still gated.
+- [ ] `docs/architecture/fiber-payment-design.md` — update detailed §7
+      invoice/verification sequence diagrams and liquidity section beyond the
+      status note; asset-scoped liquidity selection is not implemented yet.
+- [ ] `docs/architecture/ticket-purchase-flow.md` — add full asset-selection
+      state/failure matrix beyond the current status note.
+- [ ] `docs/architecture/database-design.md` — per-asset reporting queries and
+      operator asset-registration runbook still pending.
+- [ ] `docs/architecture/component-architecture.md` — update `MerchantFiberPort`
+      and asset-service code docs for asset-scoped liquidity.
 - [ ] `docs/architecture/system-overview.md` — asset-scoped channel/invoice
-      sequence.
-- [ ] `docs/architecture/payments-security-and-operations.md` — asset mismatch
-      threats, logging, per-asset runbooks.
-- [ ] `docs/architecture/ticket-verification-and-issuance.md` — §1 status and
-      link to ADR-0011.
-- [ ] `docs/implementation/fiber-validation-plan.md` — add a UDT
-      channel/invoice/settlement spike.
+      sequence still conceptual; update when UDT flow is validated.
+- [ ] `docs/architecture/payments-security-and-operations.md` — per-asset
+      runbooks, logging, and alerting still pending.
+- [x] `docs/architecture/ticket-verification-and-issuance.md` — status note and
+      link to ADR-0011 updated.
+- [x] `docs/implementation/fiber-validation-plan.md` — V13 defined and updated
+      for approved-but-gated status; execution still pending.
 - [ ] `docs/implementation/roadmap.md` — currently empty; add the phased plan.
+- [x] No new ticket contract deployment required; existing script/args/payload
+      unchanged.
 
 ### Database
 
@@ -402,12 +417,19 @@ Acceptance gate for enabling an asset:
 - [x] `apps/api/src/assets/` asset service and validation. UDT activation is
       gated by `UDT_ENABLED` and off by default.
 - [x] `GET /api/assets` returns enabled assets (CKB only by default).
-- [ ] Merchant worker (does not exist yet): asset-aware `createInvoice`,
-      `getInvoice`, `assetLiquidity`, `cancelInvoice`.
-- [ ] Order/checkout services: resolve asset and price server-side.
-- [ ] Settlement verifier: currency + UDT script + amount + hash + status.
-- [ ] Error taxonomy and audit logging. Asset errors exist; settlement/payment
-      audit logging is pending.
+- [x] Merchant worker: asset-aware `createInvoice` (passes `udt_type_script`),
+      `getInvoice`, `cancelInvoice`, idempotency, and invoice-asset matching
+      implemented for UDT payloads behind `UDT_ENABLED`.
+- [ ] Merchant asset-scoped liquidity: current health check aggregates
+      `remoteBalance` across ready channels without filtering by
+      `funding_udt_type_script`; add `assetLiquidity(asset)` and select/reject
+      the matching channel before creating a UDT invoice.
+- [x] Order/checkout services resolve asset and per-asset price server-side.
+- [x] Settlement verifier checks currency + `udt_type_script` + amount + hash +
+      `Paid` status against the order asset.
+- [ ] Error taxonomy and audit logging completion; asset errors exist, but
+      per-asset settlement/payment audit logging and operator asset CLI remain
+      pending.
 - [ ] Reporting: per-asset sales/settlement.
 - [x] No change to `apps/api/src/ticket/verify.ts` payload or ticket script.
 
@@ -429,10 +451,14 @@ Acceptance gate for enabling an asset:
 
 ## 13. Open validation items
 
+ADR-0011 is approved for testnet allow-listed UDTs without a new ticket
+contract deployment, but no UDT may be enabled until V13 resolves these items:
+
 1. Does the deployed Hosted LSP (`v0.11.0-rc1`) accept `udt_type_script` on
    tenant invoices and channel opens for the target testnet UDT?
-2. Is RUSD actually issued on CKB testnet with a stable, known type script, and
-   is it supported by the deployed Fiber nodes? Do not assume yes.
+2. Select the target testnet UDT and confirm its canonical type script and
+   deployed-node support. RUSD must not be assumed to exist or be supported on
+   CKB testnet; provide testnet UDT liquidity and record the exact type script.
 3. Are routing fees and `maxFee` denominated in the payment asset for UDT? The
    SDK suggests yes for `max_fee_amount`, but verify on testnet.
 4. What is the minimum UDT channel size and reserve policy?

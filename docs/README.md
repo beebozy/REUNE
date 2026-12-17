@@ -1,8 +1,9 @@
 # Reune Documentation
 
-> Architecture, planning, and implementation documentation. The repository now
-> contains working spikes and the ticket verification layer; nothing is deployed
-> to production and the ticket script has not been deployed.
+> Architecture, planning, and implementation documentation. The repository
+> contains the working testnet MVP (ticket script deployed on CKB testnet,
+> Hosted LSP + merchant node, API/workers, and web app); nothing is deployed to
+> production/mainnet.
 
 ## Read in this order
 
@@ -20,8 +21,9 @@
    — asset boundary (CKB vs. UDT/RGB++), official-ticket predicate, 121-byte
    payload validation, one-ticket-per-order constraints, issuer/attendee funding.
 6. [`architecture/multi-asset-payments.md`](architecture/multi-asset-payments.md)
-   — **proposed** CKB + configured UDT/RUSD phase: asset registry, pricing,
-   asset-scoped channels, settlement verification, and the full change checklist.
+   — **approved in principle (gated by V13)** CKB + configured testnet UDT phase:
+   asset registry, pricing, asset-scoped channels, settlement verification, and
+   the change checklist. No new ticket contract deployment is required.
 7. [`architecture/ticket-purchase-flow.md`](architecture/ticket-purchase-flow.md)
    — end-to-end sequence, state machines, timing, idempotency, failure matrix.
 8. [`architecture/database-design.md`](architecture/database-design.md) — schema,
@@ -51,7 +53,7 @@ tracked in the documents above until it is filled in.
 | ADR | Decision | Status |
 |---|---|---|
 | [0001](adr/0001-merchant-topology.md) | Merchant topology and Hosted LSP operation | Approved (node); fallback needs validation |
-| [0002](adr/0002-asset-and-environment.md) | Native CKB on testnet only | Approved |
+| [0002](adr/0002-asset-and-environment.md) | Native CKB on testnet only | Superseded for Phase B by ADR-0011; CKB remains default |
 | [0003](adr/0003-ticket-ownership.md) | Direct ticket ownership and non-transferable type script | Approved direction; script prototype implemented, not deployed |
 | [0004](adr/0004-wallet-identity.md) | Wallet identity, JoyID/CCC, organizer allowlist | Approved; JoyID popup funding spike passed |
 | [0005](adr/0005-settlement-verification.md) | Merchant-side settlement verification | Approved |
@@ -60,7 +62,7 @@ tracked in the documents above until it is filled in.
 | [0008](adr/0008-qr-check-in.md) | QR check-in token model | Approved (static token) |
 | [0009](adr/0009-reporting-and-web-only.md) | Reporting boundary and web-only MVP | Approved |
 | [0010](adr/0010-ticket-lifecycle-lock.md) | Ticket lifecycle under an attendee-controlled lock | Approved direction (option A) |
-| [0011](adr/0011-multi-asset-payments.md) | CKB + configured UDT/RUSD payments (two-phase) | **Proposed**; ADR-0002 remains authoritative |
+| [0011](adr/0011-multi-asset-payments.md) | CKB + configured UDT payments (two-phase, testnet allow-list, no ticket contract change) | **Approved 2026-12-17; activation gated by V13 + `UDT_ENABLED`** |
 
 ## Document status and known conflicts
 
@@ -88,24 +90,26 @@ tracked in the documents above until it is filled in.
   and `GET /api/assets` are wired; merchant/issuer workers and checkout are not.
 - Implemented contract prototype: the issuer-gated, non-transferable ticket type
   script in `packages/ticket-script/`, with 13 CKB-VM integration tests passing.
-- Deployment state: the ticket script is **not deployed**. The manifest is a
-  draft; see `packages/ticket-script/deployment/`.
-- Not implemented: the remaining schema (auth, organizer wallets, check-in,
-  jobs, merchant SDK storage), the issuer and merchant workers, checkout and
-  admission APIs, and organizer reporting. The canary cannot run until the issuer
-  worker exists.
+- Deployment state: the ticket script is deployed on CKB testnet (`data2`,
+  active deployment recorded in `packages/ticket-script/deployment/db-record.json`).
+  The existing ticket contract, args, and 121-byte payload remain unchanged.
+- Implemented testnet MVP: schema (including auth, organizer allowlist, check-in,
+  jobs, merchant SDK storage), merchant and issuer workers, checkout/order and
+  admission APIs, organizer event APIs/UI, signed QR check-in, and public ticket
+  verification with transaction hash display.
 - Approved direction: Reune-operated Hosted LSP, browser attendees (JoyID/CCC),
-  dedicated Reune merchant Fiber node, native CKB testnet (`Fibt` only; no UDT,
-  stablecoin, RGB, or RGB++ in the MVP), issuer-gated non-transferable tickets
-  with off-chain lifecycle.
-- **Proposed, not approved:** ADR-0011 adds an operator-controlled UDT/RUSD
-  allow-list on top of CKB. Fiber/LSP support the mechanics (`udtTypeScript`,
-  asset-scoped channels and invoices). The asset registry, per-asset pricing,
-  integer amount handling, invoice-asset assertion, and CKB-only API seam are
-  implemented with UDT activation disabled; the merchant worker, wallet/UI,
-  liquidity operations, and V13 validation are not. See
-  `architecture/multi-asset-payments.md`.
-- Next step: implement the remaining backend spine (merchant and issuer workers,
-  checkout/order integration), then require explicit approval before any
-  deployment. Do not enable a UDT asset until ADR-0011 is approved and the UDT
-  channel/invoice/settlement spike passes.
+  dedicated Reune merchant Fiber node, native CKB testnet (`Fibt`) as the default
+  payment asset, issuer-gated non-transferable tickets with off-chain lifecycle.
+- **Approved 2026-12-17, activation gated:** ADR-0011 permits an
+  operator-controlled allow-list of testnet UDTs on top of native CKB, with **no
+  new ticket contract deployment or change** (payment asset is ledger data only).
+  Backend asset seams, per-asset pricing, asset-aware merchant invoice creation,
+  and settlement asset checks are implemented, but `UDT_ENABLED=false`, no UDT
+  asset is seeded/enabled, merchant liquidity checks still need per-asset
+  channel scoping, browser UDT funding/UI is not implemented, and V13 testnet
+  validation has not run. See `architecture/multi-asset-payments.md`.
+- Next step for UDT: complete asset-scoped liquidity checks and operator asset
+  tooling, implement/validate browser UDT channel funding and checkout UI, and
+  run V13 against a selected testnet UDT. Keep `UDT_ENABLED=false` and native
+  CKB as the default until the spike/canary passes. Never deploy or change the
+  ticket contract for UDT support.

@@ -1,8 +1,10 @@
 # ADR-0011: Multi-Asset Payments (CKB + Configured UDTs)
 
-- Status: **Proposed** (amends ADR-0002 only if approved)
+- Status: **Approved (testnet allow-list; gated by V13 validation and `UDT_ENABLED`)**
 - Date: 2026-12-11
-- Supersedes on approval: ADR-0002 (payment asset scope)
+- Approved: 2026-12-17
+- Supersedes: ADR-0002 (payment asset scope) for Phase B allow-listed testnet UDTs; native CKB remains the default asset
+- Constraint: **No new ticket contract deployment and no ticket contract change.** The ticket type script, args, and 121-byte payload stay unchanged; the payment asset is ledger data, not a ticket field.
 
 ## Context
 
@@ -41,10 +43,16 @@ Adopt a **two-phase** asset strategy.
 - Do not expose UDT selection in the UI.
 - All existing CKB data maps to one seeded `CKB` asset row.
 
-### Phase B — allow-listed UDT assets (after explicit approval)
+### Phase B — allow-listed UDT assets (approved 2026-12-17, activation gated)
 
 - Enable a configured allow-list of UDT assets per network. Each entry records
   network, kind (`CKB`/`UDT`), currency code, UDT type script, and decimals.
+- **No ticket contract deployment is required for this phase.** The existing
+  deployed ticket type script (`data2` testnet deployment), ticket args, and
+  121-byte payload are unchanged; UDT support is payment/ledger-only.
+- Phase B is approved in principle, but a UDT asset must stay inactive behind
+  `UDT_ENABLED=false` until V13 validates the target testnet UDT through the
+  deployed Hosted LSP/merchant nodes and the asset is registered/configured.
 - A ticket type may have one price per enabled asset. Amounts are integer base
   units of that asset; no floating-point conversion.
 - An invoice is created only for the asset selected at checkout, and only when
@@ -99,12 +107,23 @@ Adopt a **two-phase** asset strategy.
 - Mainnet and real-value stablecoins require a separate decision covering
   custody, legal, and security obligations.
 
-## Approval conditions
+## Approval conditions and activation gates
 
-ADR-0002 remains authoritative until this ADR is approved. Approval requires:
+This ADR was approved on **2026-12-17** for testnet allow-listed UDTs on the
+explicit condition that **no new ticket contract is deployed or changed**. The
+existing CKB ticket script, args, and payload remain authoritative for all
+tickets regardless of payment asset.
 
-1. Product sign-off on the asset list and stablecoin pricing policy.
-2. A completed UDT channel/invoice validation spike on testnet (open, pay,
-   verify settlement, close or refund).
-3. Confirmed merchant/LSP support for the specific UDT type script.
-4. A migration plan for existing CKB orders and payments.
+Approval does **not** enable any UDT yet. Before enabling a specific asset:
+
+1. Product/operator selects the testnet UDT asset list and pricing policy
+   (fixed per-asset ticket price is the MVP default; no oracle).
+2. A completed UDT channel/invoice validation spike on testnet (V13: open, pay,
+   verify settlement, close or refund) passes.
+3. Merchant/LSP support for the specific UDT type script is confirmed, and
+   asset-scoped channel/inbound-liquidity checks are implemented.
+4. Existing CKB orders/payments remain compatible; the schema already stores
+   `asset_id` and `*_units` with CKB backfilled, and any new asset rows are
+   additive.
+5. `UDT_ENABLED` remains `false` until the asset is explicitly registered and
+   activated by an operator.

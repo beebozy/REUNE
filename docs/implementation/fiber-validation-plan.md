@@ -28,7 +28,7 @@ different architecture silently.
 | Browser/Node Fiber SDK | `fiber-lsp-sdk@0.1.1` (joii2020), commit `ea859f95095a812160da0c9ca8972baea90b8370` | Unofficial community SDK. Node 24, pnpm 11.17.0, Rust/WASM toolchain. |
 | CKB client | `@ckb-ccc/ccc` (pin the version used by `fiber-wallet` at validation time) | Wallet, signer, lock/address, tx conversion. |
 | Wallet | JoyID via CCC (`@joyid/common`, `@joyid/ckb`) | Redirect signing. |
-| Network | CKB testnet, native CKB (`Fibt`) | No mainnet or stablecoin. UDT/RUSD is **proposed** (ADR-0011) and requires V13. |
+| Network | CKB testnet, native CKB (`Fibt`) | No mainnet or real-value stablecoin. Allow-listed testnet UDTs are approved in principle (ADR-0011, 2026-12-17) with no ticket contract deployment/change, but remain disabled until V13 passes and an asset is selected/registered. |
 | DB | PostgreSQL | Business state and merchant signer state. |
 
 Record the exact git tags/commits, `package.json` versions, CKB testnet genesis
@@ -202,7 +202,7 @@ date and pins.
 - **Fallback:** if the merchant node cannot create/receive, use the dedicated
   hosted tenant (if V4b proves it) — with approval.
 
-> Under ADR-0011, this spike must also verify `udt_type_script`; see V13.
+> When validating an allow-listed UDT under ADR-0011 (approved, gated), this spike must also verify `udt_type_script`; see V13.
 
 ### V7 — Merchant persistent storage
 
@@ -254,10 +254,15 @@ date and pins.
 - **Pass:** atomic one-time redemption; no PII in the payload.
 - **Fallback:** fix the token/constraint; do not ship a forgeable QR.
 
-### V13 — UDT asset channel, invoice, and settlement (proposed, ADR-0011)
+### V13 — UDT asset channel, invoice, and settlement (approved testnet spike; ADR-0011)
 
-- Confirm the target testnet has the intended UDT (e.g., RUSD) and that the
-  deployed LSP/merchant nodes accept its type script.
+ADR-0011 was approved on 2026-12-17 for testnet allow-listed UDTs **without a
+new ticket contract deployment or change**. V13 is now an allowed validation
+spike, not a blocker to approval; it is still required before enabling any UDT
+asset (`UDT_ENABLED=false` until it passes and the asset is registered).
+
+- Select the target testnet UDT (do not assume RUSD exists or is supported) and
+  confirm the deployed LSP/merchant nodes accept its canonical type script.
 - Open a UDT channel with `FundingTerms.udtTypeScript`; confirm
   `funding_udt_type_script` and the token contribution.
 - Create a UDT invoice; verify `ParsedInvoice.udtTypeScript` and the amount in
@@ -269,7 +274,9 @@ date and pins.
   still consumes CKB capacity and the official-ticket predicate is unchanged.
 - **Fallback:** do not enable the asset; stay CKB-only.
 
-Do not run V13 until ADR-0011 is approved and the asset is selected.
+V13 may now be run once a target testnet UDT asset is selected and its canonical
+type script is confirmed. Keep `UDT_ENABLED=false` and native CKB as the default
+until V13 passes and the operator explicitly registers/enables the asset.
 
 ## 6. Known blockers to resolve before implementation
 

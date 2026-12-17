@@ -380,14 +380,19 @@ export function TicketPage({ ticketId }: { ticketId: string }) {
                   </strong>
                   <small>
                     {verification.verified
-                      ? `${verification.confirmations ?? 0} confirmations · ${shortAddress(
-                          verification.txHash ?? "",
-                        )}`
+                      ? `${verification.confirmations ?? 0} confirmations`
                       : verificationPending
                         ? `${verification.confirmations ?? 0}/${verification.minConfirmations} confirmations`
                         : (verification.message ?? "Ticket could not be verified on chain")}
                   </small>
                 </span>
+              </div>
+            )}
+
+            {isBackendTicket && verification?.txHash && (
+              <div className="ticket-stub-meta ticket-stub-meta-tx">
+                <span>CKB transaction hash</span>
+                <code className="ticket-tx-hash">{verification.txHash}</code>
               </div>
             )}
 

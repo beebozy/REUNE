@@ -272,10 +272,12 @@ inventory.
 - The worker uses PostgreSQL-backed SDK storage so invoice/session state
   survives restarts; only one worker writes to a given signer state.
 
-> **Proposed multi-asset extension (not approved).** Under ADR-0011, recovery
-> also re-checks the invoice's `udt_type_script` against the order's asset, and
-> a paid UDT invoice is never fulfilled by a CKB payment or a different UDT.
-> See `docs/architecture/multi-asset-payments.md`.
+> **Approved multi-asset extension, activation gated (ADR-0011, 2026-12-17).**
+> Recovery also re-checks the invoice's `udt_type_script` against the order's
+> asset, and a paid UDT invoice is never fulfilled by a CKB payment or a
+> different UDT. No new ticket contract deployment/change is required; UDTs stay
+> disabled (`UDT_ENABLED=false`, CKB default) until V13 passes and an asset is
+> registered/enabled. See `docs/architecture/multi-asset-payments.md`.
 
 ## 11. Demo fallback
 

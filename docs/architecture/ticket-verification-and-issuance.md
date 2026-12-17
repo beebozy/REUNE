@@ -14,9 +14,15 @@ stricter rule is required for MVP correctness.
 
 ### 1.1 Current decision
 
-ADR-0002 is explicit: **native CKB on testnet only**, currency code `Fibt`, all
-amounts in integer shannons. The MVP does **not** support UDT, stablecoins, RGB,
-or RGB++ assets.
+Native CKB on testnet (`Fibt`) is the default and currently the only enabled
+payment asset; all amounts are integer shannons. ADR-0011 (approved 2026-12-17)
+extends the payment asset scope to an operator-controlled allow-list of testnet
+UDTs **without deploying or changing the ticket contract**: the ticket type
+script, args, and 121-byte payload are identical regardless of payment asset,
+because the payment asset is ledger data, not ticket data. UDTs remain disabled
+behind `UDT_ENABLED=false` until V13 channel/invoice/settlement validation passes
+and an asset is explicitly registered/enabled. RGB, RGB++, mainnet, and
+real-value stablecoins remain out of scope.
 
 Two different assets are easy to confuse:
 
@@ -57,21 +63,25 @@ is a product and liquidity feature, not a boolean config flag. It requires:
 6. A policy for stablecoin pricing (if the price is pegged to USD, an oracle or
    operator-set rate is new scope and new risk).
 
-### 1.3 Recommendation and proposed expansion
+### 1.3 Approved expansion (gated) and implemented seams
 
-Keep the MVP CKB-only while the current decision stands. Add the **seam** now so
-an asset can be added without rewriting the ledger:
+Native CKB remains the default and currently the only enabled asset. ADR-0011
+(approved 2026-12-17) allows an operator-controlled testnet UDT allow-list with
+**no new ticket contract deployment/change**, but UDTs stay disabled until V13
+passes and an asset is explicitly registered/enabled. The **seams** are already
+in the schema so an asset can be added without rewriting the ledger:
 
 - an `assets` registry (network, kind, symbol, decimals, UDT type script);
 - `orders.asset_id` and `payments.asset_id`;
 - a `ticket_type_prices(ticket_type_id, asset_id, unit_amount)` table in place of
   a single `price_shannons` column.
 
-ADR-0011 proposes an operator-controlled UDT/RUSD allow-list on top of CKB, and
+ADR-0011 (approved 2026-12-17) authorizes an operator-controlled allow-list of
+testnet UDTs on top of native CKB with no new ticket contract deployment/change;
 `docs/architecture/multi-asset-payments.md` is the canonical design and change
-checklist for it. ADR-0002 remains authoritative until ADR-0011 is approved. Do
-not claim RUSD support until the UDT channel, invoice, settlement, and
-ticket-issuance path passes end-to-end on testnet.
+checklist. Native CKB remains the default. Do not claim support for any specific
+UDT until a target testnet asset is selected and its channel, invoice,
+settlement, and ticket-issuance path passes end-to-end (V13) on testnet.
 
 ## 2. What counts as an official Reune ticket
 
@@ -371,9 +381,11 @@ not be assumed to hold attendee or issuer private keys.
 3. **Issuer pinning.** Application-level pinning is implemented. Compiling the
    issuer hash into the script would make it on-chain-enforced but requires a
    design change and a new deployment.
-4. **Asset expansion.** CKB only while ADR-0002 stands. ADR-0011 (Proposed) and
-   `docs/architecture/multi-asset-payments.md` define the asset registry,
-   asset-scoped channels, pricing, and the phased rollout. Approval is required
-   before any UDT is enabled.
+4. **Asset expansion.** ADR-0011 (approved 2026-12-17, gated by V13) and
+   `docs/architecture/multi-asset-payments.md` define the operator-controlled
+   testnet UDT allow-list, asset registry, asset-scoped channels, pricing, and
+   phased rollout without changing/deploying a new ticket contract. Native CKB
+   remains the default; no UDT is enabled until V13 passes and the asset is
+   explicitly registered/enabled with `UDT_ENABLED=true`.
 5. **Confirmation depth.** The canary uses 3 confirmations; the production
    policy is a separate operational decision.

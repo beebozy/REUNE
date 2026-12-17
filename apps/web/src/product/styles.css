@@ -4740,6 +4740,21 @@ hr {
   color: var(--ink-soft);
 }
 
+.ticket-stub-meta-tx {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+.ticket-stub-meta code.ticket-tx-hash {
+  font-size: 0.64rem;
+  line-height: 1.35;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  max-width: 100%;
+}
+
 .ticket-page-foot {
   display: flex;
   align-items: center;
