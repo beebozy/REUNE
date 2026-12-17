@@ -74,12 +74,17 @@ export const events = pgTable(
     title: text("title").notNull(),
     slug: text("slug").notNull().unique(),
     description: text("description").notNull().default(""),
+    summary: text("summary").notNull().default(""),
+    category: text("category").notNull().default("Meetups"),
     venue: text("venue").notNull(),
+    city: text("city").notNull().default(""),
+    country: text("country").notNull().default(""),
     startsAt: timestamp("starts_at", { withTimezone: true, mode: "date" }).notNull(),
     endsAt: timestamp("ends_at", { withTimezone: true, mode: "date" }).notNull(),
     timezone: text("timezone").notNull().default("UTC"),
     status: text("status").notNull().default("DRAFT"),
     coverUrl: text("cover_url"),
+    accent: text("accent").notNull().default("lime"),
     createdAt,
     updatedAt,
   },
@@ -89,6 +94,10 @@ export const events = pgTable(
     check(
       "events_status_check",
       sql`${table.status} in ('DRAFT','PUBLISHED','CANCELLED','ENDED')`,
+    ),
+    check(
+      "events_accent_check",
+      sql`${table.accent} in ('lime','coral','ink')`,
     ),
     check("events_time_range_check", sql`${table.endsAt} > ${table.startsAt}`),
   ],
@@ -169,6 +178,7 @@ export const ticketTypes = pgTable(
       mode: "date",
     }),
     status: text("status").notNull().default("ACTIVE"),
+    perks: jsonb("perks").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
     version: integer("version").notNull().default(0),
     createdAt,
     updatedAt,
@@ -632,6 +642,70 @@ export const merchantSdkRecords = pgTable(
     primaryKey({ columns: [table.scope, table.key] }),
     index("merchant_sdk_records_scope_idx").on(table.scope),
     check("merchant_sdk_records_version_check", sql`${table.version} >= 0`),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// Wallet sessions and organizer allowlist
+// ---------------------------------------------------------------------------
+
+/** Approved organizer wallets. Operator-managed allowlist (ADR-0004). */
+export const organizerWallets = pgTable(
+  "organizer_wallets",
+  {
+    lockHash: bytea("lock_hash").primaryKey(),
+    address: text("address").notNull().unique(),
+    label: text("label"),
+    active: boolean("active").notNull().default(true),
+    approvedBy: text("approved_by").notNull(),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    check(
+      "organizer_wallets_lock_hash_check",
+      sql`octet_length(${table.lockHash}) = 32`,
+    ),
+  ],
+);
+
+/** One-time wallet login challenges. Consumed on successful verification. */
+export const authChallenges = pgTable(
+  "auth_challenges",
+  {
+    nonce: text("nonce").primaryKey(),
+    address: text("address").notNull(),
+    lockHash: bytea("lock_hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true, mode: "date" }),
+    createdAt,
+  },
+  (table) => [
+    index("auth_challenges_expiry_idx").on(table.expiresAt),
+    check(
+      "auth_challenges_lock_hash_check",
+      sql`octet_length(${table.lockHash}) = 32`,
+    ),
+  ],
+);
+
+/** Opaque bearer sessions. Only the SHA-256 hash of the token is stored. */
+export const authSessions = pgTable(
+  "auth_sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    tokenHash: bytea("token_hash").notNull().unique(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "date" }),
+    createdAt,
+  },
+  (table) => [
+    index("auth_sessions_user_idx").on(table.userId),
+    index("auth_sessions_expiry_idx").on(table.expiresAt),
+    check("auth_sessions_token_hash_check", sql`octet_length(${table.tokenHash}) = 32`),
   ],
 );
 

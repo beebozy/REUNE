@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { cn } from "../lib/format";
+import { createAuthChallenge, verifyAuth } from "../lib/checkoutApi";
 import type { Role } from "../lib/types";
 import { Link, useRouter, withQuery } from "../router";
 import { useApp } from "../store/AppStore";
@@ -27,7 +28,7 @@ const welcomePoints = [
 ];
 
 export function AuthPage({ mode }: { mode: "login" | "signup" }) {
-  const { signUp, login, loginDemo, user, logout } = useApp();
+  const { signUp, login, loginDemo, loginOrganizer, user, logout } = useApp();
   const { search, navigate } = useRouter();
   const isSignup = mode === "signup";
   const next = search.get("next");
@@ -38,6 +39,8 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [errors, setErrors] = useState<{ name?: string; email?: string; password?: string }>({});
+  const [organizerBusy, setOrganizerBusy] = useState(false);
+  const [organizerError, setOrganizerError] = useState<string | null>(null);
 
   const destination = (nextRole: Role) =>
     next || (nextRole === "creator" ? "/dashboard" : "/wallet");
@@ -65,6 +68,38 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
   const quickLogin = (nextRole: Role) => {
     const account = loginDemo(nextRole);
     navigate(destination(account.role), { replace: true });
+  };
+
+  const organizerWalletLogin = async () => {
+    if (organizerBusy) return;
+    setOrganizerBusy(true);
+    setOrganizerError(null);
+    try {
+      const fiberSession = await import("../lib/fiberSession");
+      const wallet = await fiberSession.connectWallet();
+      const challenge = await createAuthChallenge(wallet.address, wallet.lockHash);
+      const signature = await fiberSession.signWalletMessage(challenge.message);
+      const session = await verifyAuth({
+        address: wallet.address,
+        lockHash: wallet.lockHash,
+        nonce: challenge.nonce,
+        signature,
+      });
+      if (!session.user.isOrganizer) {
+        setOrganizerError(
+          `Wallet ${wallet.address} is not on the organizer allowlist yet. Ask the operator to approve it, then try again.`,
+        );
+        return;
+      }
+      await loginOrganizer(session);
+      navigate(destination("creator"), { replace: true });
+    } catch (error) {
+      setOrganizerError(
+        error instanceof Error ? error.message : String(error),
+      );
+    } finally {
+      setOrganizerBusy(false);
+    }
   };
 
   return (
@@ -231,6 +266,36 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
               <ArrowRight size={18} />
             </Button>
           </form>
+
+          {role === "creator" && (
+            <div className="auth-organizer">
+              <div className="auth-divider">
+                <span>or connect an approved organizer wallet</span>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                block
+                onClick={() => void organizerWalletLogin()}
+                disabled={organizerBusy}
+              >
+                {organizerBusy
+                  ? "Waiting for wallet signature…"
+                  : "Continue with JoyID wallet"}
+                <ArrowRight size={17} />
+              </Button>
+              {organizerError && (
+                <p className="pay-error" role="alert">
+                  {organizerError}
+                </p>
+              )}
+              <p className="auth-switch">
+                Uses a JoyID testnet wallet. The wallet must be on the Reune
+                organizer allowlist.
+              </p>
+            </div>
+          )}
 
           <div className="auth-divider">
             <span>or skip ahead with a demo account</span>

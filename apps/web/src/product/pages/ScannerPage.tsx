@@ -7,6 +7,11 @@ import {
   isUpcoming,
   shortAddress,
 } from "../lib/format";
+import {
+  CheckoutApiError,
+  checkInBackendQr,
+  checkInBackendTicket,
+} from "../lib/checkoutApi";
 import type { CheckInResult, EventItem, TicketRecord } from "../lib/types";
 import { Link, useRouter } from "../router";
 import { useApp } from "../store/AppStore";
@@ -36,6 +41,33 @@ type ScanOutcome = CheckInResult & {
   scannedAt: string;
 };
 
+const BACKEND_TICKET_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const STAFF_TOKEN_KEY = "reune.staffToken";
+
+function getStaffToken(): string | null {
+  try {
+    const stored = window.localStorage.getItem(STAFF_TOKEN_KEY)?.trim();
+    if (stored) return stored;
+    const entered = window
+      .prompt("Enter the staff check-in token (CHECKIN_TOKEN) for live tickets:")
+      ?.trim();
+    if (!entered) return null;
+    window.localStorage.setItem(STAFF_TOKEN_KEY, entered);
+    return entered;
+  } catch {
+    return null;
+  }
+}
+
+function clearStaffToken(): void {
+  try {
+    window.localStorage.removeItem(STAFF_TOKEN_KEY);
+  } catch {
+    // Storage may be unavailable in private browsing; nothing to clear.
+  }
+}
+
 interface HistoryEntry {
   id: string;
   code: string;
@@ -45,7 +77,7 @@ interface HistoryEntry {
 }
 
 export function ScannerPage() {
-  const { user, myEvents, tickets, checkIn, loginDemo } = useApp();
+  const { user, myEvents, tickets, checkIn, setTicketStatus, loginDemo } = useApp();
   const { search, navigate } = useRouter();
   const initialEvent = search.get("event");
   const [eventFilter, setEventFilter] = useState(
@@ -125,40 +157,174 @@ export function ScannerPage() {
     );
   }
 
-  const scan = (raw: string) => {
+  const applyOutcome = (outcome: ScanOutcome, scannedCode?: string) => {
+    setResult(outcome);
+    setHistory((current) =>
+      [
+        {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          code: outcome.ticket?.code ?? (scannedCode?.trim() || value.trim() || "—"),
+          result: outcome.result,
+          name: outcome.ticket?.holderName ?? "Unknown pass",
+          at: outcome.scannedAt,
+        },
+        ...current,
+      ].slice(0, 8),
+    );
+    window.setTimeout(() => inputRef.current?.focus(), 50);
+  };
+
+  const scan = async (raw: string) => {
     const code = raw.trim();
     if (!code) return;
+    const scannedAt = new Date().toISOString();
+    const finish = (outcome: ScanOutcome) => {
+      applyOutcome(outcome, code);
+      setValue("");
+    };
+
+    // Server-signed QR token from a backend-issued ticket.
+    if (code.startsWith("reuneqr.v1.")) {
+      const staffToken = getStaffToken();
+      if (!staffToken) {
+        finish({
+          result: "invalid",
+          reason: "Staff check-in token is required for signed passes.",
+          scannedAt,
+        });
+        return;
+      }
+      try {
+        const checked = await checkInBackendQr(code, staffToken);
+        const local = tickets.find((ticket) => ticket.id === checked.ticketId);
+        if (local) setTicketStatus(local.id, "CHECKED_IN");
+        const updated = local
+          ? { ...local, status: "CHECKED_IN" as const, checkedInAt: checked.checkedInAt }
+          : undefined;
+        finish({
+          result: "valid",
+          ticket: updated,
+          event: updated
+            ? myEvents.find((event) => event.id === updated.eventId)
+            : undefined,
+          reason: "Signed pass verified by the server and checked in.",
+          scannedAt,
+        });
+      } catch (error) {
+        if (error instanceof CheckoutApiError && error.code === "unauthorized") {
+          clearStaffToken();
+          finish({
+            result: "invalid",
+            reason: "Staff check-in token was rejected. Scan again to re-enter it.",
+            scannedAt,
+          });
+        } else if (error instanceof CheckoutApiError && error.code === "ALREADY_CHECKED_IN") {
+          finish({
+            result: "already",
+            reason: "This pass was already used at the door.",
+            scannedAt,
+          });
+        } else {
+          finish({
+            result: "invalid",
+            reason: error instanceof Error ? error.message : "Check-in failed.",
+            scannedAt,
+          });
+        }
+      }
+      return;
+    }
+
     const normalized = code.toUpperCase();
     const target = tickets.find(
       (ticket) =>
         ticket.code.toUpperCase() === normalized || ticket.id.toUpperCase() === normalized,
     );
-    const scannedAt = new Date().toISOString();
 
     if (!target) {
-      applyOutcome({
+      finish({
         result: "invalid",
         reason: "No ticket matches this code.",
         scannedAt,
       });
-      setValue("");
       return;
     }
 
     if (eventFilter !== "all" && target.eventId !== eventFilter) {
-      applyOutcome({
+      finish({
         result: "invalid",
         ticket: target,
         event: myEvents.find((event) => event.id === target.eventId),
         reason: "This pass belongs to a different event.",
         scannedAt,
       });
-      setValue("");
       return;
     }
 
+    // Backend-issued live tickets are checked in by the API (single-use row lock).
+    if (BACKEND_TICKET_ID_PATTERN.test(target.id)) {
+      const staffToken = getStaffToken();
+      if (!staffToken) {
+        finish({
+          result: "invalid",
+          ticket: target,
+          event: myEvents.find((event) => event.id === target.eventId),
+          reason: "Staff check-in token is required for live tickets.",
+          scannedAt,
+        });
+        return;
+      }
+      const targetEvent = myEvents.find((event) => event.id === target.eventId);
+      try {
+        const checked = await checkInBackendTicket(target.id, staffToken);
+        setTicketStatus(target.id, "CHECKED_IN");
+        finish({
+          result: "valid",
+          ticket: {
+            ...target,
+            status: "CHECKED_IN",
+            checkedInAt: checked.checkedInAt,
+          },
+          event: targetEvent,
+          reason: "Pass verified by the server and checked in.",
+          scannedAt,
+        });
+      } catch (error) {
+        if (error instanceof CheckoutApiError && error.code === "unauthorized") {
+          clearStaffToken();
+          finish({
+            result: "invalid",
+            ticket: target,
+            event: targetEvent,
+            reason: "Staff check-in token was rejected. Scan again to re-enter it.",
+            scannedAt,
+          });
+        } else if (error instanceof CheckoutApiError && error.code === "ALREADY_CHECKED_IN") {
+          setTicketStatus(target.id, "CHECKED_IN");
+          finish({
+            result: "already",
+            ticket: { ...target, status: "CHECKED_IN" },
+            event: targetEvent,
+            reason: "This pass was already used at the door.",
+            scannedAt,
+          });
+        } else {
+          finish({
+            result: "invalid",
+            ticket: target,
+            event: targetEvent,
+            reason:
+              error instanceof Error ? error.message : "Check-in failed.",
+            scannedAt,
+          });
+        }
+      }
+      return;
+    }
+
+    // Local demo tickets keep the offline demo check-in path.
     const outcome = checkIn(code);
-    applyOutcome({
+    finish({
       ...outcome,
       reason:
         outcome.result === "already"
@@ -168,24 +334,6 @@ export function ScannerPage() {
             : undefined,
       scannedAt,
     });
-    setValue("");
-  };
-
-  const applyOutcome = (outcome: ScanOutcome) => {
-    setResult(outcome);
-    setHistory((current) =>
-      [
-        {
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          code: outcome.ticket?.code ?? (value.trim() || "—"),
-          result: outcome.result,
-          name: outcome.ticket?.holderName ?? "Unknown pass",
-          at: outcome.scannedAt,
-        },
-        ...current,
-      ].slice(0, 8),
-    );
-    window.setTimeout(() => inputRef.current?.focus(), 50);
   };
 
   const reset = () => {
@@ -268,7 +416,7 @@ export function ScannerPage() {
               className="scan-form"
               onSubmit={(event) => {
                 event.preventDefault();
-                scan(value);
+                void scan(value);
               }}
             >
               <input
@@ -303,7 +451,7 @@ export function ScannerPage() {
                     key={ticket.id}
                     type="button"
                     className="scan-demo-chip"
-                    onClick={() => scan(ticket.code)}
+                    onClick={() => void scan(ticket.code)}
                   >
                     <span>
                       <strong>{ticket.holderName}</strong>
@@ -317,7 +465,7 @@ export function ScannerPage() {
             <button
               type="button"
               className="scan-invalid-chip"
-              onClick={() => scan("REUNE-NOT-A-REAL-PASS")}
+              onClick={() => void scan("REUNE-NOT-A-REAL-PASS")}
             >
               <AlertTriangle size={14} /> Test an invalid code
             </button>
@@ -491,7 +639,7 @@ export function ScannerPage() {
 
       <footer className="scanner-foot">
         <span>
-          <Shield size={14} /> Local check-in · single-use admission
+          <Shield size={14} /> Check-in · single-use admission
         </span>
         <span>
           <Users size={14} /> {history.filter((entry) => entry.result === "valid").length} admitted this session

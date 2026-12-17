@@ -15,6 +15,13 @@
       "when": 1797139077878,
       "tag": "0001_daffy_kang",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797416986551,
+      "tag": "0002_organizer_auth",
+      "breakpoints": true
     }
   ]
 }

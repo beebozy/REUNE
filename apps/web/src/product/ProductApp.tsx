@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 
+import { FiberDialogHost } from "./components/FiberDialogHost";
 import { SiteFooter } from "./components/SiteFooter";
 import { SiteHeader } from "./components/SiteHeader";
 import { RouterProvider, useRouter } from "./router";
@@ -11,6 +12,7 @@ import { DiscoverPage } from "./pages/DiscoverPage";
 import { EventDetailPage } from "./pages/EventDetailPage";
 import { EventEditorPage } from "./pages/EventEditorPage";
 import { EventManagePage } from "./pages/EventManagePage";
+import { FiberChannelPage } from "./pages/FiberChannelPage";
 import { LandingPage } from "./pages/LandingPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { PaymentPage } from "./pages/PaymentPage";
@@ -47,6 +49,7 @@ function RouteView() {
   if (clean === "/login") return <AuthPage mode="login" />;
   if (clean === "/signup") return <AuthPage mode="signup" />;
 
+  if (clean === "/fiber") return <FiberChannelPage />;
   if (clean === "/wallet") return <WalletPage />;
   if (segments[0] === "tickets" && segments[1]) {
     return <TicketPage ticketId={segments[1]} />;
@@ -102,6 +105,7 @@ export function ProductApp() {
     <RouterProvider>
       <AppProvider>
         <Shell />
+        <FiberDialogHost />
       </AppProvider>
     </RouterProvider>
   );

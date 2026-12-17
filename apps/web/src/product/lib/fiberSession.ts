@@ -20,6 +20,7 @@ import {
   randomNonce,
   type SignedCheckoutRequest,
 } from "./checkoutApi";
+import { requestFiberConfirm, requestPassphrase } from "./fiberDialogs";
 
 const SHANNONS = 100_000_000n;
 const TENANT_KEY = `reune.tenant.${config.lspNodePublicKey.slice(0, 12)}`;
@@ -33,6 +34,51 @@ export interface PreparedFiberSession {
   wallet: ConnectedWallet;
   tenantId: string;
   channelId: string;
+}
+
+export interface FiberChannelSummary {
+  operationId: string;
+  channelId: string | null;
+  state: string;
+  ready: boolean;
+  closed: boolean;
+  /** Attendee's spendable channel balance in shannons (decimal string). */
+  localBalance: string;
+  /** Counterparty (LSP) channel balance in shannons (decimal string). */
+  remoteBalance: string;
+  fundingOutpoint: string | null;
+  shutdownTxHash: string | null;
+  failureReason?: string;
+}
+
+export interface FiberAccountSummary {
+  wallet: ConnectedWallet;
+  tenantId: string | null;
+  channels: FiberChannelSummary[];
+  activeChannel: FiberChannelSummary | null;
+}
+
+function serializeChannel(info: ChannelInfo): FiberChannelSummary {
+  const raw = info.raw as Record<string, unknown> | undefined;
+  const outpoint =
+    typeof raw?.channel_outpoint === "string" ? raw.channel_outpoint : null;
+  const shutdown =
+    typeof raw?.shutdown_transaction_hash === "string" &&
+    raw.shutdown_transaction_hash !== "0x0"
+      ? raw.shutdown_transaction_hash
+      : null;
+  return {
+    operationId: info.operationId,
+    channelId: info.channelId,
+    state: info.state,
+    ready: info.ready,
+    closed: info.closed,
+    localBalance: info.localBalance.toString(),
+    remoteBalance: info.remoteBalance.toString(),
+    fundingOutpoint: outpoint,
+    shutdownTxHash: shutdown,
+    ...(info.failureReason ? { failureReason: info.failureReason } : {}),
+  };
 }
 
 let client: ReturnType<typeof createCkbClient> | undefined;
@@ -55,39 +101,40 @@ function getSigner() {
 function getLsp(): ReturnType<typeof createFiberLsp> {
   if (!lspManager) {
     const storage = new BrowserStorage({
-      onUnlock: ({ reason }) => {
-        const promptText =
-          reason === "create"
-            ? "Create a passphrase to encrypt your local channel state:"
-            : "Enter your passphrase to unlock your local channel state:";
-        const passphrase = window.prompt(promptText);
-        if (!passphrase) {
-          throw new Error("A passphrase is required to store channel state.");
-        }
-        return passphrase;
-      },
+      onUnlock: ({ reason }) => requestPassphrase(reason),
     });
     lspManager = createFiberLsp({
       storage,
       chain: createChainProvider(config.ckbRpcUrl),
       onConfirm: async (request) => {
         if (request.kind === "payInvoice") {
-          const { amount, feeBudget } = request.details;
-          return window.confirm(
-            `Pay ${formatCkb(amount)} with a fee budget of ${formatCkb(feeBudget)}?`,
-          );
+          return requestFiberConfirm({
+            kind: "pay",
+            amount: request.details.amount,
+            feeBudget: request.details.feeBudget,
+          });
+        }
+        if (request.kind === "closeChannel") {
+          return requestFiberConfirm({
+            kind: "close",
+            fee: request.details.fee,
+            localAmount: request.details.localAmount,
+            remoteAmount: request.details.remoteAmount,
+          });
+        }
+        if (request.kind === "openChannel") {
+          return requestFiberConfirm({
+            kind: "open",
+            fundingAmount: request.details.terms.fundingAmount,
+            remoteFundingAmount: request.details.terms.remoteFundingAmount,
+            maxFundingFee: request.details.terms.maxFundingFee,
+          });
         }
         return true;
       },
     });
   }
   return lspManager;
-}
-
-function formatCkb(shannons: bigint): string {
-  const whole = shannons / SHANNONS;
-  const fraction = (shannons % SHANNONS).toString().padStart(8, "0").slice(0, 2);
-  return `${whole}.${fraction} CKB`;
 }
 
 function fiberLspConfig() {
@@ -239,6 +286,21 @@ export async function prepareWallet(
   };
 }
 
+/** Sign an arbitrary UTF-8 message with the connected JoyID wallet. */
+export async function signWalletMessage(message: string): Promise<{
+  signature: string;
+  identity: string;
+  signType: string;
+}> {
+  await connectWallet();
+  const signature = await getSigner().signMessage(message);
+  return {
+    signature: signature.signature,
+    identity: signature.identity,
+    signType: signature.signType,
+  };
+}
+
 /** Sign the canonical checkout intent with the connected JoyID wallet. */
 export async function signCheckoutIntent(input: {
   backendEventId: string;
@@ -327,6 +389,85 @@ export async function payInvoice(invoice: string): Promise<PaymentInfo> {
     );
   }
   return latest;
+}
+
+/**
+ * Load the browser's hosted tenant and channel balances without opening a new
+ * channel. Requires the connected JoyID wallet and BrowserStorage passphrase.
+ */
+export async function loadFiberAccount(): Promise<FiberAccountSummary> {
+  const wallet = await connectWallet();
+  const tenantId = window.localStorage.getItem(TENANT_KEY);
+  if (!tenantId) {
+    return { wallet, tenantId: null, channels: [], activeChannel: null };
+  }
+  const lsp = getLsp();
+  const info = await lsp.setup({
+    tenantId,
+    fiberLsp: fiberLspConfig(),
+    registration: createRegistration(config.registerUrl),
+    refresh: true,
+  });
+  activeTenant = info;
+  const fiberClient = lsp.createClient(info.tenantId);
+  const channels = await fiberClient.listChannels();
+  const active =
+    channels.find((channel) => channel.ready && !channel.closed) ??
+    channels[channels.length - 1];
+  activeChannel = active;
+  return {
+    wallet,
+    tenantId: info.tenantId,
+    channels: channels.map(serializeChannel),
+    activeChannel: active ? serializeChannel(active) : null,
+  };
+}
+
+/**
+ * Cooperatively close the active ready channel and return its local balance to
+ * the JoyID wallet funded shutdown script (minus the close fee, after CKB
+ * confirmation). Refuses to run while the SDK reports a channel not ready.
+ */
+export async function closeActiveFiberChannel(): Promise<{
+  channel: FiberChannelSummary;
+  channels: FiberChannelSummary[];
+}> {
+  const account = await loadFiberAccount();
+  if (!account.tenantId) {
+    throw new Error("No hosted Fiber tenant was found in this browser.");
+  }
+  const lsp = getLsp();
+  const fiberClient = lsp.createClient(account.tenantId);
+  const current = (await fiberClient.listChannels()).find(
+    (channel) => channel.ready && !channel.closed && channel.channelId,
+  );
+  if (!current?.channelId) {
+    throw new Error("No ready Fiber channel is available to close.");
+  }
+  const channelId = current.channelId;
+  await fiberClient.closeChannel(channelId);
+
+  let latest = current;
+  const deadline = Date.now() + 180_000;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    const channels = await fiberClient.listChannels();
+    const match = channels.find((channel) => channel.channelId === channelId);
+    if (match) latest = match;
+    if (latest.closed || latest.state === "Closed" || latest.state === "closed") {
+      break;
+    }
+    if (latest.state === "failed") {
+      throw new Error(latest.failureReason ?? "Channel close failed.");
+    }
+  }
+
+  const channels = await fiberClient.listChannels();
+  activeChannel = channels.find((channel) => channel.channelId === channelId) ?? activeChannel;
+  return {
+    channel: serializeChannel(latest),
+    channels: channels.map(serializeChannel),
+  };
 }
 
 /** Clear in-memory session state (indexedDB/localStorage are intentionally kept). */

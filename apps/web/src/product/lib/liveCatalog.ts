@@ -77,14 +77,21 @@ export interface LiveIds {
   ticketTypeId: string;
 }
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function liveIdsFor(
   eventId: string,
   ticketTypeId: string,
 ): LiveIds | null {
   const event = LIVE_CATALOG[eventId];
   const mappedType = event?.ticketTypes[ticketTypeId];
-  if (!event || !mappedType) return null;
-  return { eventId: event.eventId, ticketTypeId: mappedType };
+  if (event && mappedType) return { eventId: event.eventId, ticketTypeId: mappedType };
+  // Organizer-created backend events use the backend UUIDs directly.
+  if (UUID_PATTERN.test(eventId) && UUID_PATTERN.test(ticketTypeId)) {
+    return { eventId, ticketTypeId };
+  }
+  return null;
 }
 
 export function productIdsFor(

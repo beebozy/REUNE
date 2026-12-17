@@ -106,6 +106,7 @@ services:
       MERCHANT_WORKER_URL: http://merchant-worker:8790
       MERCHANT_API_SECRET: ${MERCHANT_API_SECRET:?set MERCHANT_API_SECRET in deploy/.env}
       CHECKIN_TOKEN: ${CHECKIN_TOKEN:?set CHECKIN_TOKEN in deploy/.env}
+      QR_SIGNING_SECRET: ${QR_SIGNING_SECRET:-}
       CKB_NETWORK: testnet
       CKB_RPC_URL: ${CKB_RPC_URL:-}
       UDT_ENABLED: ${UDT_ENABLED:-false}

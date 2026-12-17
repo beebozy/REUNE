@@ -240,6 +240,13 @@ docker compose up -d api caddy
   `deploy/config/lsp`, `deploy/.env`, and PostgreSQL
   (`docker compose exec -T postgres pg_dump -U <user> <db> > backup.sql`).
   Without the data dirs and key passwords, node channels/funds are lost.
+- **Approve an organizer wallet** (after they share their CKB testnet address; the
+  lock hash is derived automatically):
+  ```sh
+  docker compose run --rm --no-deps api \
+    pnpm --filter @reune/api db:approve-organizer --address <ckt1...> --label "Organizer name"
+  ```
+  Add `--revoke` to remove an organizer from the allowlist.
 - **Logs:** `docker compose logs -f <service>`.
 - **LSP wallet balance:** each tenant channel reserves 100 CKB from the LSP
   wallet; top up the LSP wallet for more testers.

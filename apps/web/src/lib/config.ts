@@ -52,26 +52,36 @@ export const FIBT_NETWORK: NetworkConfig = {
   commitmentCellDeps: 2,
   epochDurationMs: 14_400_000,
   minimumShutdownFee: 100_000_000n,
-  // The hosted LSP funds its `remoteFundingAmount` (100 CKB) from its own
-  // on-chain wallet input, so the frozen funding tx includes a second input
-  // locked by the LSP's secp256k1-blake160 lock and therefore needs that lock's
-  // cell-dep group. The SDK only accepts cell deps present in
-  // `network.fundingCellDeps` ∪ `FundingTerms.fundingLockScriptCellDeps`, so the
-  // node's own funding-lock dep must be declared here or verification fails with
-  // "Unapproved funding dependency". Wallet lock deps (e.g. JoyID) still come
-  // via `FundingTerms.fundingLockScriptCellDeps`.
+  // These are the Fiber FundingLock contract's cell deps on CKB testnet,
+  // matching what the node puts in its cooperative closing transaction.
+  // The SDK's close template (`makeClose`/`closeTemplate`) builds its expected
+  // closing tx and fee from this list:
+  //   - FundingLock type-ID cell (0x12c569…:1)
+  //   - CkbAuth code cell (0x12c569…:0)
+  // Both are `dep_type: code`; each adds 37 bytes, so a mismatched list changes
+  // the close fee (e.g. 456/493 vs the node's 530 shannons at 1000 fee rate)
+  // and makes the SDK reject signing content with
+  // "incorrect close destination, amount, asset or fee".
   //
-  // This is CKB testnet's secp256k1-blake160 dep group (`KnownScript.
-  // Secp256k1Blake160`), a canonical system contract identity. Revisit if the
-  // LSP is ever configured with a non-secp256k1 funding lock.
+  // Wallet lock deps (JoyID + the LSP's secp256k1-blake160 dep group used for
+  // remote funding inputs) are supplied via `FundingTerms.fundingLockScriptCellDeps`,
+  // which is also the allow-list union used to verify the funding transaction.
   fundingCellDeps: [
     {
       out_point: {
         tx_hash:
-          "0xf8de3bb47d055cdf460d93a2a6e1b05f7432f9777c8c474abf4eec1d4aee5d37",
+          "0x12c569a258dd9c5bd99f632bb8314b1263b90921ba31496467580d6b79dd14a7",
+        index: "0x1",
+      },
+      dep_type: "code",
+    },
+    {
+      out_point: {
+        tx_hash:
+          "0x12c569a258dd9c5bd99f632bb8314b1263b90921ba31496467580d6b79dd14a7",
         index: "0x0",
       },
-      dep_type: "dep_group",
+      dep_type: "code",
     },
   ],
   minTlcExpiryDeltaMs: 14_400_000,

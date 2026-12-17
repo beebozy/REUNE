@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "description": "Reune — Fiber-paid event ticketing (modular monolith).",
+  "license": "MIT",
   "engines": {
     "node": ">=24"
   },

@@ -80,7 +80,16 @@ function toDraft(type: TicketType): DraftTicket {
 }
 
 export function EventEditorPage({ eventId }: { eventId?: string }) {
-  const { user, findEventById, createEvent, updateEvent, loginDemo } = useApp();
+  const {
+    user,
+    organizerToken,
+    findEventById,
+    createEvent,
+    updateEvent,
+    createOrganizerEvent,
+    updateOrganizerEvent,
+    loginDemo,
+  } = useApp();
   const { navigate } = useRouter();
   const existing = eventId ? findEventById(eventId) : undefined;
 
@@ -106,6 +115,7 @@ export function EventEditorPage({ eventId }: { eventId?: string }) {
       : [blankTicket()],
   );
   const [errors, setErrors] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
 
   const patchTicket = (key: string, patch: Partial<DraftTicket>) => {
     setTicketDrafts((current) =>
@@ -145,7 +155,8 @@ export function EventEditorPage({ eventId }: { eventId?: string }) {
       })),
   });
 
-  const save = () => {
+  const save = async () => {
+    if (saving) return;
     const nextErrors: string[] = [];
     if (title.trim().length < 3) nextErrors.push("Give the event a title (at least 3 characters).");
     if (!venue.trim()) nextErrors.push("Add the venue name.");
@@ -167,12 +178,29 @@ export function EventEditorPage({ eventId }: { eventId?: string }) {
     if (nextErrors.length > 0) return;
 
     const input = buildInput(status);
-    const saved = existing ? updateEvent(existing.id, input) : createEvent(input);
-    if (!saved) {
-      setErrors(["This event could not be saved. Check that you are the organizer."]);
-      return;
+    setSaving(true);
+    try {
+      if (organizerToken) {
+        const saved = existing
+          ? await updateOrganizerEvent(existing.id, input)
+          : await createOrganizerEvent(input);
+        if (!saved) throw new Error("This event could not be saved.");
+        navigate(`/dashboard/events/${saved.id}/manage`);
+        return;
+      }
+      const saved = existing ? updateEvent(existing.id, input) : createEvent(input);
+      if (!saved) {
+        setErrors(["This event could not be saved. Check that you are the organizer."]);
+        return;
+      }
+      navigate(`/dashboard/events/${saved.id}/manage`);
+    } catch (error) {
+      setErrors([
+        error instanceof Error ? error.message : "This event could not be saved.",
+      ]);
+    } finally {
+      setSaving(false);
     }
-    navigate(`/dashboard/events/${saved.id}/manage`);
   };
 
   if (!user) {
@@ -606,7 +634,7 @@ export function EventEditorPage({ eventId }: { eventId?: string }) {
                 )}
               </Select>
             </Field>
-            <Button variant="primary" size="lg" block onClick={save}>
+            <Button variant="primary" size="lg" block onClick={() => void save()} disabled={saving}>
               {existing ? "Save changes" : status === "PUBLISHED" ? "Publish event" : "Create draft"}
               <ArrowRight size={17} />
             </Button>

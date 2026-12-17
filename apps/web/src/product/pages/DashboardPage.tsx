@@ -55,7 +55,16 @@ const orderTone: Record<string, "lime" | "coral" | "neutral" | "warn"> = {
 };
 
 export function DashboardPage() {
-  const { user, myEvents, tickets, orders, loginDemo, setEventStatus } = useApp();
+  const {
+    user,
+    organizerToken,
+    myEvents,
+    tickets,
+    orders,
+    loginDemo,
+    setEventStatus,
+    setOrganizerEventStatus,
+  } = useApp();
   const [tab, setTab] = useState("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -153,6 +162,20 @@ export function DashboardPage() {
       return +new Date(a.startsAt) - +new Date(b.startsAt);
     });
 
+  const publishEvent = async (id: string) => {
+    try {
+      if (organizerToken) {
+        await setOrganizerEventStatus(id, "PUBLISHED");
+      } else {
+        setEventStatus(id, "PUBLISHED");
+      }
+    } catch (error) {
+      window.alert(
+        error instanceof Error ? error.message : "Could not publish the event.",
+      );
+    }
+  };
+
   const copyLink = async (slug: string, id: string) => {
     try {
       await navigator.clipboard.writeText(`${window.location.origin}/events/${slug}`);
@@ -215,9 +238,19 @@ export function DashboardPage() {
       <div className="demo-notice">
         <Sparkles size={16} />
         <p>
-          <strong>Creator workspace is running on local demo data.</strong> Sales,
-          attendees and payouts are simulated in your browser so you can explore
-          the full flow without moving funds.
+          {organizerToken ? (
+            <>
+              <strong>Creator workspace is connected to the live backend.</strong>{" "}
+              Events you create or edit here are stored in PostgreSQL and appear
+              in public discovery when published.
+            </>
+          ) : (
+            <>
+              <strong>Creator workspace is running on local demo data.</strong>{" "}
+              Sales, attendees and payouts are simulated in your browser so you
+              can explore the full flow without moving funds.
+            </>
+          )}
         </p>
       </div>
 
@@ -369,7 +402,7 @@ export function DashboardPage() {
                         <button
                           type="button"
                           className="dash-publish"
-                          onClick={() => setEventStatus(event.id, "PUBLISHED")}
+                          onClick={() => void publishEvent(event.id)}
                         >
                           Publish now
                         </button>

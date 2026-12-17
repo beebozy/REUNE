@@ -27,8 +27,17 @@ import {
   databaseUrlFromEnv,
 } from "./db/client.js";
 import { MerchantClient } from "./merchant/client.js";
+import {
+  clientKey,
+  FixedWindowRateLimiter,
+  matchRateLimitRule,
+} from "./http/rate-limit.js";
+import { registerAuthRoutes } from "./routes/auth.js";
 import { registerCheckoutRoutes } from "./routes/checkout.js";
+import { registerEventRoutes } from "./routes/events.js";
+import { registerOrganizerRoutes } from "./routes/organizer.js";
 import { registerTicketRoutes } from "./routes/tickets.js";
+import { JsonRpcCkbClient, RpcTicketChainReader } from "./ticket/chain.js";
 
 // Load apps/api/.env when present (run from the package directory). Real
 // environment variables still take precedence.
@@ -63,6 +72,14 @@ const merchant =
     ? new MerchantClient({ baseUrl: MERCHANT_WORKER_URL, apiSecret: MERCHANT_API_SECRET })
     : null;
 const CHECKIN_TOKEN = process.env.CHECKIN_TOKEN?.trim() || null;
+const QR_SIGNING_SECRET =
+  process.env.QR_SIGNING_SECRET?.trim() ||
+  (CHECKIN_TOKEN ? `reune-qr:${CHECKIN_TOKEN}` : null);
+const CKB_RPC_URL =
+  process.env.CKB_RPC_URL?.trim() || "https://testnet.ckb.dev/rpc";
+const chainReader = new RpcTicketChainReader(
+  new JsonRpcCkbClient({ url: CKB_RPC_URL }),
+);
 
 const HEX32 = /^0x[0-9a-fA-F]{64}$/;
 const COMPRESSED_PUBKEY = /^(?:02|03)[0-9a-fA-F]{64}$/;
@@ -122,6 +139,31 @@ await app.register(cors, {
   allowedHeaders: ["content-type", "authorization"],
 });
 
+// Best-effort per-client rate limits for the public testnet deployment.
+const RATE_LIMIT_ENABLED = process.env.RATE_LIMIT_ENABLED?.trim().toLowerCase() !== "false";
+const rateLimiter = new FixedWindowRateLimiter();
+if (RATE_LIMIT_ENABLED) {
+  app.addHook("onRequest", async (request, reply) => {
+    const path = (request.url ?? "/").split("?")[0] ?? "/";
+    const rule = matchRateLimitRule(path);
+    if (!rule) return;
+    const decision = rateLimiter.consume(
+      `${rule.prefix}:${clientKey(request)}`,
+      rule,
+    );
+    reply.header("x-ratelimit-limit", String(decision.limit));
+    reply.header("x-ratelimit-remaining", String(decision.remaining));
+    if (!decision.allowed) {
+      reply.header("retry-after", String(decision.retryAfterSeconds));
+      return reply.code(429).send({
+        error: "rate_limited",
+        message: "Too many requests. Please try again shortly.",
+        retryAfterSeconds: decision.retryAfterSeconds,
+      });
+    }
+  });
+}
+
 app.get("/api/health", async () => ({ ok: true }));
 
 // Enabled assets for the checkout/UI. Unknown or disabled assets are filtered
@@ -162,9 +204,22 @@ if (database && merchant) {
 }
 
 if (database) {
-  registerTicketRoutes(app, { db: database.db, checkinToken: CHECKIN_TOKEN });
+  registerAuthRoutes(app, { db: database.db });
+  registerEventRoutes(app, { db: database.db });
+  registerOrganizerRoutes(app, { db: database.db });
+  registerTicketRoutes(app, {
+    db: database.db,
+    checkinToken: CHECKIN_TOKEN,
+    qrSecret: QR_SIGNING_SECRET,
+    chainReader,
+    minConfirmations: 3,
+  });
 } else {
+  app.all("/api/auth*", async (_request, reply) => reply.code(503).send({ error: "database_not_configured" }));
+  app.all("/api/events*", async (_request, reply) => reply.code(503).send({ error: "database_not_configured" }));
+  app.all("/api/organizer*", async (_request, reply) => reply.code(503).send({ error: "database_not_configured" }));
   app.all("/api/tickets*", async (_request, reply) => reply.code(503).send({ error: "database_not_configured" }));
+  app.all("/api/check-in", async (_request, reply) => reply.code(503).send({ error: "database_not_configured" }));
 }
 
 // Release the pool on graceful shutdown. Tests and short-lived processes also

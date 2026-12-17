@@ -8752,3 +8752,308 @@ hr {
     scroll-behavior: auto !important;
   }
 }
+
+/* Fiber channel balance & close card */
+.fiber-channel-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.fiber-channel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.fiber-channel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.fiber-channel-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+.fiber-channel-meta > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid rgba(23, 23, 23, 0.12);
+  border-radius: 12px;
+}
+.fiber-channel-meta span,
+.fiber-balance-grid span {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.65;
+}
+.fiber-channel-meta code,
+.fiber-channel-facts code {
+  font-size: 11px;
+  word-break: break-all;
+  opacity: 0.75;
+}
+.fiber-channel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.fiber-channel-row {
+  border: 1px solid rgba(23, 23, 23, 0.12);
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.fiber-channel-row.is-active {
+  border-color: rgba(23, 23, 23, 0.4);
+}
+.fiber-channel-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.fiber-channel-row-head > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fiber-balance-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+.fiber-balance-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(23, 23, 23, 0.04);
+}
+.fiber-balance-grid strong {
+  font-size: 20px;
+}
+.fiber-channel-facts {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fiber-channel-facts > div {
+  display: flex;
+  gap: 10px;
+}
+.fiber-channel-facts dt {
+  min-width: 110px;
+  font-size: 12px;
+  opacity: 0.65;
+}
+.fiber-channel-facts dd {
+  margin: 0;
+}
+
+/* Fiber passphrase / payment / channel dialogs */
+.fiber-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(15, 16, 14, 0.58);
+  backdrop-filter: blur(6px);
+  animation: fiber-dialog-fade 140ms ease-out;
+}
+.fiber-dialog-card {
+  width: min(100%, 520px);
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  border-radius: 24px;
+  background: #fbfaf5;
+  color: #171717;
+  box-shadow:
+    0 24px 80px rgba(0, 0, 0, 0.28),
+    0 2px 0 rgba(255, 255, 255, 0.5) inset;
+  border: 1px solid rgba(23, 23, 23, 0.08);
+  animation: fiber-dialog-pop 180ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.fiber-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 28px;
+}
+.fiber-dialog-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  background: #d9f56f;
+  color: #171717;
+  box-shadow: 0 4px 14px rgba(23, 23, 23, 0.12);
+}
+.fiber-dialog-icon-open {
+  background: #ffd7c9;
+}
+.fiber-dialog-icon-close {
+  background: #f3e3d3;
+}
+.fiber-dialog-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fiber-dialog-heading .eyebrow {
+  margin: 0;
+}
+.fiber-dialog-heading h2 {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+.fiber-dialog-heading p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: rgba(23, 23, 23, 0.68);
+}
+.fiber-dialog-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: rgba(23, 23, 23, 0.62);
+}
+.fiber-dialog-field input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 13px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(23, 23, 23, 0.16);
+  background: #ffffff;
+  font-size: 15px;
+  color: #171717;
+  outline: none;
+  transition: border-color 120ms, box-shadow 120ms;
+}
+.fiber-dialog-field input:focus {
+  border-color: #171717;
+  box-shadow: 0 0 0 3px rgba(23, 23, 23, 0.08);
+}
+.fiber-dialog-receipt {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(23, 23, 23, 0.1);
+  background: #ffffff;
+}
+.fiber-dialog-receipt-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 14px;
+}
+.fiber-dialog-receipt-row span {
+  color: rgba(23, 23, 23, 0.62);
+}
+.fiber-dialog-receipt-row strong {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.fiber-dialog-receipt-total {
+  padding-top: 10px;
+  border-top: 1px dashed rgba(23, 23, 23, 0.14);
+  font-size: 16px;
+}
+.fiber-dialog-receipt-total span {
+  color: #171717;
+  font-weight: 600;
+}
+.fiber-dialog-note {
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #eef0e9;
+  color: rgba(23, 23, 23, 0.76);
+}
+.fiber-dialog-note strong {
+  color: #171717;
+}
+.fiber-dialog-note-warn {
+  background: #fff1e8;
+}
+.fiber-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+.fiber-dialog-btn {
+  border: 0;
+  border-radius: 999px;
+  padding: 12px 18px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 100ms, background 120ms, opacity 120ms;
+}
+.fiber-dialog-btn:active {
+  transform: scale(0.98);
+}
+.fiber-dialog-btn-ghost {
+  background: transparent;
+  color: rgba(23, 23, 23, 0.7);
+}
+.fiber-dialog-btn-ghost:hover {
+  background: rgba(23, 23, 23, 0.06);
+}
+.fiber-dialog-btn-primary {
+  background: #171717;
+  color: #f7f5ee;
+}
+.fiber-dialog-btn-primary:hover {
+  background: #2b2b2b;
+}
+.fiber-dialog-btn-danger {
+  background: #b4432f;
+  color: #fff8f2;
+}
+.fiber-dialog-btn-danger:hover {
+  background: #9d3927;
+}
+@keyframes fiber-dialog-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes fiber-dialog-pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}

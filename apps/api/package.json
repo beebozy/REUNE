@@ -19,6 +19,7 @@
     "db:seed": "tsx src/db/seed-cli.ts",
     "db:seed-demo": "tsx src/db/seed-demo-cli.ts",
     "db:record-deployment": "tsx src/db/record-deployment-cli.ts",
+    "db:approve-organizer": "tsx src/db/approve-organizer-cli.ts",
     "test": "tsx --test test/*.unit.test.ts",
     "test:unit": "tsx --test test/*.unit.test.ts",
     "test:db": "tsx --test --test-concurrency=1 test/*.db.test.ts"

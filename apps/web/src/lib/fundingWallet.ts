@@ -122,6 +122,29 @@ export function createFundingWallet(options: {
         },
         dep_type: dep.depType === "depGroup" ? "dep_group" : "code",
       }));
+      // The hosted LSP contributes its 100 CKB remote funding from its own
+      // secp256k1-blake160 input. The node adds that lock's dep group to the
+      // funding tx; include it in the wallet's allowed dependency list too so
+      // SDK funding verification accepts the transaction. `network.fundingCellDeps`
+      // is reserved for the Fiber FundingLock contract deps used by close templates.
+      const secpGroup: CellDep = {
+        out_point: {
+          tx_hash:
+            "0xf8de3bb47d055cdf460d93a2a6e1b05f7432f9777c8c474abf4eec1d4aee5d37",
+          index: "0x0",
+        },
+        dep_type: "dep_group",
+      };
+      if (
+        !fundingLockScriptCellDeps.some(
+          (dep) =>
+            dep.out_point.tx_hash === secpGroup.out_point.tx_hash &&
+            dep.out_point.index === secpGroup.out_point.index &&
+            dep.dep_type === secpGroup.dep_type,
+        )
+      ) {
+        fundingLockScriptCellDeps.push(secpGroup);
+      }
 
       const fundingAmount = config.channelCkb * SHANNONS_PER_CKB;
 

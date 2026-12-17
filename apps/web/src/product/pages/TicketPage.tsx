@@ -7,7 +7,13 @@ import {
   shortAddress,
 } from "../lib/format";
 import { qrMatrix } from "../lib/qr";
-import { getBackendTicket, ticketStatusFromBackend } from "../lib/checkoutApi";
+import {
+  getBackendTicket,
+  getBackendTicketQr,
+  getBackendTicketVerification,
+  ticketStatusFromBackend,
+  type BackendTicketVerification,
+} from "../lib/checkoutApi";
 import { Link } from "../router";
 import { useApp } from "../store/AppStore";
 import {
@@ -47,11 +53,26 @@ function TicketQr({ value }: { value: string }) {
   );
 }
 
+const BACKEND_TICKET_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const PENDING_VERIFICATION_CODES = new Set([
+  "TICKET_NOT_ISSUED",
+  "CHAIN_CELL_NOT_FOUND",
+  "NOT_COMMITTED",
+  "INSUFFICIENT_CONFIRMATIONS",
+  "CHAIN_UNAVAILABLE",
+]);
+
 export function TicketPage({ ticketId }: { ticketId: string }) {
   const { findTicket, findEventById, setTicketStatus } = useApp();
   const [copied, setCopied] = useState(false);
+  const [verification, setVerification] =
+    useState<BackendTicketVerification | null>(null);
+  const [qrPayload, setQrPayload] = useState<string | null>(null);
   const ticket = findTicket(ticketId);
   const event = ticket ? findEventById(ticket.eventId) : undefined;
+  const isBackendTicket = Boolean(ticket && BACKEND_TICKET_ID_PATTERN.test(ticket.id));
 
   useEffect(() => {
     if (!ticket || ticket.status !== "ISSUING") return;
@@ -74,6 +95,66 @@ export function TicketPage({ ticketId }: { ticketId: string }) {
     };
   }, [ticket, setTicketStatus]);
 
+  // Poll on-chain verification for persisted backend tickets until verified or
+  // a terminal rejection is observed.
+  useEffect(() => {
+    if (!ticket || !BACKEND_TICKET_ID_PATTERN.test(ticket.id)) {
+      setVerification(null);
+      return;
+    }
+    let cancelled = false;
+    let timer: number | undefined;
+    let attempts = 0;
+    const check = async () => {
+      try {
+        const next = await getBackendTicketVerification(ticket.id);
+        if (cancelled) return;
+        setVerification(next);
+        if (
+          !next.verified &&
+          next.code !== null &&
+          PENDING_VERIFICATION_CODES.has(next.code) &&
+          attempts < 20
+        ) {
+          attempts += 1;
+          timer = window.setTimeout(() => void check(), 5000);
+        }
+      } catch {
+        if (!cancelled) setVerification(null);
+      }
+    };
+    void check();
+    return () => {
+      cancelled = true;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [ticket?.id, ticket?.status]);
+
+  // Replace the local demo QR payload with the server-signed admission token
+  // for backend-issued tickets.
+  useEffect(() => {
+    if (
+      !ticket ||
+      !BACKEND_TICKET_ID_PATTERN.test(ticket.id) ||
+      ticket.status === "ISSUING" ||
+      ticket.status === "VOID"
+    ) {
+      setQrPayload(null);
+      return;
+    }
+    let cancelled = false;
+    getBackendTicketQr(ticket.id)
+      .then((response) => {
+        if (!cancelled) setQrPayload(response.token);
+      })
+      .catch(() => {
+        if (!cancelled) setQrPayload(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ticket?.id, ticket?.status]);
+
   if (!ticket) {
     return (
       <div className="app-page narrow-page">
@@ -95,6 +176,11 @@ export function TicketPage({ ticketId }: { ticketId: string }) {
   const checkedIn = ticket.status === "CHECKED_IN";
   const voided = ticket.status === "VOID";
   const issuing = ticket.status === "ISSUING";
+  const verificationPending =
+    verification !== null &&
+    !verification.verified &&
+    verification.code !== null &&
+    PENDING_VERIFICATION_CODES.has(verification.code);
 
   const copyCode = async () => {
     try {
@@ -210,7 +296,7 @@ export function TicketPage({ ticketId }: { ticketId: string }) {
           <div className="ticket-stub-top">
             <span className="ticket-stub-label">Scan at the door</span>
             <div className="ticket-qr-frame">
-              <TicketQr value={ticket.code} />
+              <TicketQr value={qrPayload ?? ticket.code} />
               {checkedIn && (
                 <div className="ticket-qr-overlay">
                   <Check size={30} />
@@ -231,7 +317,9 @@ export function TicketPage({ ticketId }: { ticketId: string }) {
               )}
             </div>
             <span className="ticket-code">{ticket.code}</span>
-            <span className="ticket-code-note">Single-use admission code</span>
+            <span className="ticket-code-note">
+              {isBackendTicket ? "Signed single-use pass" : "Single-use admission code"}
+            </span>
           </div>
 
           <div className="ticket-stub-perf" aria-hidden="true" />
@@ -267,6 +355,38 @@ export function TicketPage({ ticketId }: { ticketId: string }) {
                 <span>
                   <strong>Ready to scan</strong>
                   <small>Show this pass at the door</small>
+                </span>
+              </div>
+            )}
+
+            {isBackendTicket && verification && (
+              <div
+                className={`ticket-status-note ${
+                  verification.verified
+                    ? "ticket-status-valid"
+                    : verificationPending
+                      ? "ticket-status-issuing"
+                      : "ticket-status-void"
+                }`}
+              >
+                {verification.verified ? <Shield size={16} /> : <Clock size={16} />}
+                <span>
+                  <strong>
+                    {verification.verified
+                      ? "Verified on CKB"
+                      : verificationPending
+                        ? "Confirming on CKB"
+                        : "Chain check failed"}
+                  </strong>
+                  <small>
+                    {verification.verified
+                      ? `${verification.confirmations ?? 0} confirmations · ${shortAddress(
+                          verification.txHash ?? "",
+                        )}`
+                      : verificationPending
+                        ? `${verification.confirmations ?? 0}/${verification.minConfirmations} confirmations`
+                        : (verification.message ?? "Ticket could not be verified on chain")}
+                  </small>
                 </span>
               </div>
             )}

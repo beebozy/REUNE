@@ -9,6 +9,7 @@ import {
   isUpcoming,
   percent,
 } from "../lib/format";
+import type { EventStatus } from "../lib/types";
 import { Link } from "../router";
 import { useApp } from "../store/AppStore";
 import {
@@ -47,7 +48,15 @@ const statusTone: Record<string, "lime" | "coral" | "neutral" | "warn" | "ink"> 
 };
 
 export function EventManagePage({ eventId }: { eventId: string }) {
-  const { user, findEventById, tickets, setEventStatus, loginDemo } = useApp();
+  const {
+    user,
+    organizerToken,
+    findEventById,
+    tickets,
+    setEventStatus,
+    setOrganizerEventStatus,
+    loginDemo,
+  } = useApp();
   const event = findEventById(eventId);
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState(false);
@@ -151,13 +160,27 @@ export function EventManagePage({ eventId }: { eventId: string }) {
     }
   };
 
+  const changeStatus = async (nextStatus: EventStatus) => {
+    try {
+      if (organizerToken) {
+        await setOrganizerEventStatus(event.id, nextStatus);
+      } else {
+        setEventStatus(event.id, nextStatus);
+      }
+    } catch (error) {
+      window.alert(
+        error instanceof Error ? error.message : "Could not update event status.",
+      );
+    }
+  };
+
   const cancelEvent = () => {
     if (
       window.confirm(
         "Cancel this event? It will be hidden from discovery and marked cancelled. Attendee records are kept.",
       )
     ) {
-      setEventStatus(event.id, "CANCELLED");
+      void changeStatus("CANCELLED");
     }
   };
 
@@ -401,7 +424,7 @@ export function EventManagePage({ eventId }: { eventId: string }) {
               <Button
                 variant="primary"
                 block
-                onClick={() => setEventStatus(event.id, "PUBLISHED")}
+                onClick={() => void changeStatus("PUBLISHED")}
               >
                 Publish event <ArrowRight size={16} />
               </Button>
@@ -410,7 +433,7 @@ export function EventManagePage({ eventId }: { eventId: string }) {
               <Button
                 variant="soft"
                 block
-                onClick={() => setEventStatus(event.id, "DRAFT")}
+                onClick={() => void changeStatus("DRAFT")}
               >
                 Unpublish to draft
               </Button>

@@ -16,7 +16,22 @@ import {
   slugify,
   uid,
 } from "../lib/format";
-import { avatars } from "../lib/images";
+import { avatars, coverOptions } from "../lib/images";
+import {
+  createOrganizerEventApi,
+  getAuthMe,
+  getBackendEvents,
+  getOrganizerEvents,
+  logoutAuth,
+  updateOrganizerEventApi,
+  type AuthSession,
+  type AuthSessionUser,
+  type BackendEvent,
+  type BackendOrganizerEvent,
+  type OrganizerEventPayload,
+} from "../lib/checkoutApi";
+import { productIdsFor } from "../lib/liveCatalog";
+import type { Accent } from "../lib/types";
 import {
   buildDemoAttendeeTickets,
   buildDemoCreatorTickets,
@@ -65,6 +80,14 @@ interface AppStoreValue extends AppState {
   createEvent: (input: NewEventInput) => EventItem;
   updateEvent: (id: string, input: NewEventInput) => EventItem | null;
   setEventStatus: (id: string, status: EventStatus) => void;
+  organizerToken: string | null;
+  loginOrganizer: (session: AuthSession) => Promise<void>;
+  createOrganizerEvent: (input: NewEventInput) => Promise<EventItem>;
+  updateOrganizerEvent: (
+    id: string,
+    input: NewEventInput,
+  ) => Promise<EventItem | null>;
+  setOrganizerEventStatus: (id: string, status: EventStatus) => Promise<void>;
   createOrder: (input: CreateOrderInput) => OrderRecord;
   settleOrder: (orderId: string) => { order: OrderRecord; tickets: TicketRecord[] };
   setOrderWallet: (orderId: string, address: string) => void;
@@ -82,6 +105,149 @@ interface AppStoreValue extends AppState {
 }
 
 const AppContext = createContext<AppStoreValue | null>(null);
+const ORGANIZER_TOKEN_KEY = "reune.organizer.token";
+
+function organizerUserFromSession(user: AuthSessionUser): SessionUser {
+  const name = user.displayName || user.organizerLabel || "Organizer";
+  return {
+    id: user.id,
+    name,
+    email: "",
+    handle: `@${user.address.slice(-6).toLowerCase()}`,
+    role: "creator",
+    walletAddress: user.address,
+    createdAt: new Date().toISOString(),
+  };
+}
+
+function backendEventToItem(
+  backend: BackendEvent,
+  user: SessionUser,
+  existing?: EventItem,
+): EventItem {
+  const fallbackCover = existing?.coverUrl ?? "";
+  const organizer = existing?.organizer ?? {
+    id: user.id,
+    name: user.name,
+    handle: user.handle,
+    avatarUrl: avatars[hashString(user.id) % avatars.length],
+    verified: true,
+  };
+  return {
+    id: backend.id,
+    slug: backend.slug,
+    title: backend.title,
+    summary: backend.summary || existing?.summary || backend.description.slice(0, 160),
+    description: backend.description,
+    category: backend.category || existing?.category || "Meetups",
+    venue: backend.venue,
+    city: backend.city || existing?.city || "",
+    country: backend.country || existing?.country || "",
+    startsAt: backend.startsAt,
+    endsAt: backend.endsAt,
+    timezone: backend.timezone,
+    coverUrl: backend.coverUrl || fallbackCover,
+    accent: (backend.accent as Accent) || existing?.accent || "lime",
+    organizer,
+    organizerId: user.id,
+    status: backend.status as EventStatus,
+    ticketTypes: backend.ticketTypes.map((type) => ({
+      id: type.id,
+      name: type.name,
+      description: type.description,
+      priceCkb: type.price
+        ? Number(type.price.unitAmount) / 10 ** type.price.decimals
+        : 0,
+      capacity: type.capacity,
+      sold: type.sold,
+      perks: Array.isArray(type.perks) ? type.perks : [],
+    })),
+    createdAt: existing?.createdAt ?? new Date().toISOString(),
+  };
+}
+
+function mergeOrganizerEvents(
+  currentEvents: EventItem[],
+  user: SessionUser,
+  backendEvents: BackendEvent[],
+): EventItem[] {
+  const existingById = new Map(currentEvents.map((event) => [event.id, event]));
+  const mapped = backendEvents.map((backend) =>
+    backendEventToItem(backend, user, existingById.get(backend.id)),
+  );
+  return [
+    ...currentEvents.filter((event) => event.organizerId !== user.id),
+    ...mapped,
+  ];
+}
+
+function backendPublicEventToItem(backend: BackendEvent): EventItem {
+  const organizerId = backend.organizer.id;
+  const name = backend.organizer.name || "Organizer";
+  return {
+    id: backend.id,
+    slug: backend.slug,
+    title: backend.title,
+    summary: backend.summary || backend.description.slice(0, 160),
+    description: backend.description,
+    category: backend.category || "Meetups",
+    venue: backend.venue,
+    city: backend.city || "",
+    country: backend.country || "",
+    startsAt: backend.startsAt,
+    endsAt: backend.endsAt,
+    timezone: backend.timezone,
+    coverUrl: backend.coverUrl || coverOptions[0]?.url || "",
+    accent: (backend.accent as Accent) || "lime",
+    organizer: {
+      id: organizerId,
+      name,
+      handle: `@${backend.organizer.address.slice(-6).toLowerCase()}`,
+      avatarUrl: avatars[hashString(organizerId) % avatars.length],
+      verified: true,
+    },
+    organizerId,
+    status: backend.status as EventStatus,
+    ticketTypes: backend.ticketTypes.map((type) => ({
+      id: type.id,
+      name: type.name,
+      description: type.description,
+      priceCkb: type.price
+        ? Number(type.price.unitAmount) / 10 ** type.price.decimals
+        : 0,
+      capacity: type.capacity,
+      sold: type.sold,
+      perks: Array.isArray(type.perks) ? type.perks : [],
+    })),
+    createdAt: new Date().toISOString(),
+  };
+}
+
+function eventInputToPayload(input: NewEventInput): OrganizerEventPayload {
+  return {
+    title: input.title,
+    description: input.description,
+    summary: input.summary,
+    category: input.category,
+    venue: input.venue,
+    city: input.city,
+    country: input.country,
+    startsAt: input.startsAt,
+    endsAt: input.endsAt,
+    timezone: input.timezone,
+    coverUrl: input.coverUrl || null,
+    accent: input.accent,
+    status: input.status,
+    ticketTypes: input.ticketTypes.map((type) => ({
+      id: type.id,
+      name: type.name,
+      description: type.description,
+      priceCkb: type.priceCkb,
+      capacity: type.capacity,
+      perks: type.perks,
+    })),
+  };
+}
 
 function initialState(): AppState {
   const persisted = loadPersisted();
@@ -150,6 +316,13 @@ function normalizeTicketTypes(
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AppState>(initialState);
+  const [organizerToken, setOrganizerToken] = useState<string | null>(() => {
+    try {
+      return window.localStorage.getItem(ORGANIZER_TOKEN_KEY);
+    } catch {
+      return null;
+    }
+  });
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -161,6 +334,136 @@ export function AppProvider({ children }: { children: ReactNode }) {
       orders: state.orders,
     });
   }, [state]);
+
+  // Restore an organizer wallet session across reloads.
+  useEffect(() => {
+    const token = organizerToken;
+    if (!token) return;
+    let cancelled = false;
+    const restore = async () => {
+      try {
+        const { user } = await getAuthMe(token);
+        if (!user.isOrganizer) {
+          if (!cancelled) {
+            try {
+              window.localStorage.removeItem(ORGANIZER_TOKEN_KEY);
+            } catch {
+              // ignore storage errors
+            }
+            setOrganizerToken(null);
+          }
+          return;
+        }
+        const mappedUser = organizerUserFromSession(user);
+        const { events: backendEvents } = await getOrganizerEvents(token);
+        if (cancelled) return;
+        setState((current) => ({
+          ...current,
+          user: mappedUser,
+          events: mergeOrganizerEvents(current.events, mappedUser, backendEvents),
+        }));
+      } catch {
+        if (!cancelled) {
+          try {
+            window.localStorage.removeItem(ORGANIZER_TOKEN_KEY);
+          } catch {
+            // ignore storage errors
+          }
+          setOrganizerToken(null);
+        }
+      }
+    };
+    void restore();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Merge live backend inventory/prices for the catalog rows wired to the API.
+  useEffect(() => {
+    let cancelled = false;
+    const syncBackendEvents = async () => {
+      try {
+        const { events: backendEvents } = await getBackendEvents();
+        if (cancelled) return;
+        type BackendInventory = {
+          capacity: number;
+          sold: number;
+          priceCkb?: number;
+        };
+        const inventory = new Map<string, BackendInventory>();
+        const newBackendEvents: BackendEvent[] = [];
+        for (const backendEvent of backendEvents) {
+          let mapped = false;
+          for (const backendType of backendEvent.ticketTypes) {
+            const priceCkb =
+              backendType.price && backendType.price.kind === "CKB"
+                ? Number(backendType.price.unitAmount) /
+                  10 ** backendType.price.decimals
+                : undefined;
+            const entry = {
+              capacity: backendType.capacity,
+              sold: backendType.sold,
+              priceCkb,
+            };
+            const mapping = productIdsFor(backendEvent.id, backendType.id);
+            if (mapping) {
+              mapped = true;
+              inventory.set(`${mapping.eventId}:${mapping.ticketTypeId}`, entry);
+            }
+            // Backend-native organizer events use their backend UUIDs directly.
+            inventory.set(`${backendEvent.id}:${backendType.id}`, entry);
+          }
+          if (!mapped) newBackendEvents.push(backendEvent);
+        }
+        if (inventory.size === 0 && newBackendEvents.length === 0) return;
+        setState((current) => {
+          let changed = false;
+          const existingIds = new Set(current.events.map((event) => event.id));
+          const nextEvents = current.events.map((event) => {
+            let eventChanged = false;
+            const ticketTypes = event.ticketTypes.map((type) => {
+              const live = inventory.get(`${event.id}:${type.id}`);
+              if (!live) return type;
+              const next = {
+                ...type,
+                capacity: live.capacity,
+                sold: live.sold,
+                priceCkb: live.priceCkb ?? type.priceCkb,
+              };
+              if (
+                next.capacity !== type.capacity ||
+                next.sold !== type.sold ||
+                next.priceCkb !== type.priceCkb
+              ) {
+                eventChanged = true;
+                return next;
+              }
+              return type;
+            });
+            if (!eventChanged) return event;
+            changed = true;
+            return { ...event, ticketTypes };
+          });
+          for (const backendEvent of newBackendEvents) {
+            if (existingIds.has(backendEvent.id)) continue;
+            nextEvents.push(backendPublicEventToItem(backendEvent));
+            changed = true;
+          }
+          return changed ? { ...current, events: nextEvents } : current;
+        });
+      } catch {
+        // Backend unavailable: keep the local catalog state.
+      }
+    };
+    void syncBackendEvents();
+    const timer = window.setInterval(() => void syncBackendEvents(), 15_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, []);
 
   const buildUser = useCallback(
     (name: string, email: string, role: Role, id?: string): SessionUser => ({
@@ -237,8 +540,106 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(() => {
+    if (organizerToken) {
+      void logoutAuth(organizerToken).catch(() => undefined);
+      try {
+        window.localStorage.removeItem(ORGANIZER_TOKEN_KEY);
+      } catch {
+        // ignore storage errors
+      }
+      setOrganizerToken(null);
+    }
     setState((current) => ({ ...current, user: null }));
-  }, []);
+  }, [organizerToken]);
+
+  const loginOrganizer = useCallback<AppStoreValue["loginOrganizer"]>(
+    async (session) => {
+      if (!session.user.isOrganizer) {
+        throw new Error(
+          "This wallet is not on the organizer allowlist yet.",
+        );
+      }
+      const mappedUser = organizerUserFromSession(session.user);
+      try {
+        window.localStorage.setItem(ORGANIZER_TOKEN_KEY, session.token);
+      } catch {
+        // ignore storage errors
+      }
+      setOrganizerToken(session.token);
+      const { events: backendEvents } = await getOrganizerEvents(session.token);
+      setState((current) => ({
+        ...current,
+        user: mappedUser,
+        events: mergeOrganizerEvents(current.events, mappedUser, backendEvents),
+      }));
+    },
+    [],
+  );
+
+  const createOrganizerEvent = useCallback<AppStoreValue["createOrganizerEvent"]>(
+    async (input) => {
+      const token = organizerToken;
+      const user = stateRef.current.user;
+      if (!token || !user) throw new Error("Organizer session is required.");
+      const { event } = await createOrganizerEventApi(
+        token,
+        eventInputToPayload(input),
+      );
+      const mapped = backendEventToItem(event, user);
+      setState((current) => ({
+        ...current,
+        events: [mapped, ...current.events.filter((item) => item.id !== mapped.id)],
+      }));
+      return mapped;
+    },
+    [organizerToken],
+  );
+
+  const updateOrganizerEvent = useCallback<AppStoreValue["updateOrganizerEvent"]>(
+    async (id, input) => {
+      const token = organizerToken;
+      const user = stateRef.current.user;
+      if (!token || !user) throw new Error("Organizer session is required.");
+      const existing = stateRef.current.events.find((event) => event.id === id);
+      const { event } = await updateOrganizerEventApi(
+        token,
+        id,
+        eventInputToPayload(input),
+      );
+      const mapped = backendEventToItem(event, user, existing);
+      setState((current) => ({
+        ...current,
+        events: current.events.map((item) =>
+          item.id === mapped.id ? mapped : item,
+        ),
+      }));
+      return mapped;
+    },
+    [organizerToken],
+  );
+
+  const setOrganizerEventStatus = useCallback<
+    AppStoreValue["setOrganizerEventStatus"]
+  >(
+    async (id, status) => {
+      const token = organizerToken;
+      const user = stateRef.current.user;
+      if (!token || !user) throw new Error("Organizer session is required.");
+      if (status !== "DRAFT" && status !== "PUBLISHED" && status !== "CANCELLED") {
+        throw new Error(`Status ${status} is not supported by the organizer API.`);
+      }
+      const existing = stateRef.current.events.find((event) => event.id === id);
+      const { event } = await updateOrganizerEventApi(token, id, { status });
+      const mapped = backendEventToItem(event, user, existing);
+      setState((current) => ({
+        ...current,
+        events: current.events.map((item) =>
+          item.id === mapped.id ? mapped : item,
+        ),
+      }));
+    },
+    [organizerToken],
+  );
 
   const connectWallet = useCallback(() => {
     const address = walletAddress();
@@ -526,6 +927,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       createEvent,
       updateEvent,
       setEventStatus,
+      organizerToken,
+      loginOrganizer,
+      createOrganizerEvent,
+      updateOrganizerEvent,
+      setOrganizerEventStatus,
       createOrder,
       settleOrder,
       setOrderWallet,
@@ -548,6 +954,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     createEvent,
     updateEvent,
     setEventStatus,
+    organizerToken,
+    loginOrganizer,
+    createOrganizerEvent,
+    updateOrganizerEvent,
+    setOrganizerEventStatus,
     createOrder,
     settleOrder,
     setOrderWallet,

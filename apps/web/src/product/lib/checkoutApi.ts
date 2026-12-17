@@ -252,6 +252,238 @@ export async function refreshBackendPayment(
   });
 }
 
+export interface BackendEventPrice {
+  assetId: string;
+  network: string;
+  kind: string;
+  symbol: string;
+  decimals: number;
+  unitAmount: string;
+}
+
+export interface BackendEventTicketType {
+  id: string;
+  name: string;
+  description: string;
+  capacity: number;
+  reserved: number;
+  sold: number;
+  remaining: number;
+  status: string;
+  perks?: string[];
+  price: BackendEventPrice | null;
+}
+
+export interface BackendEvent {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  summary?: string;
+  category?: string;
+  venue: string;
+  city?: string;
+  country?: string;
+  startsAt: string;
+  endsAt: string;
+  timezone: string;
+  status: string;
+  coverUrl: string | null;
+  accent?: string;
+  organizer: { id: string; name: string; address: string };
+  ticketTypes: BackendEventTicketType[];
+}
+
+export async function getBackendEvents(): Promise<{ events: BackendEvent[] }> {
+  return apiRequest("/api/events");
+}
+
+export interface BackendOrganizerEvent extends BackendEvent {
+  stats: { paidOrders: number; ticketsIssued: number; checkedIn: number };
+}
+
+export interface AuthChallenge {
+  nonce: string;
+  message: string;
+  expiresAt: string;
+}
+
+export interface AuthSessionUser {
+  id: string;
+  address: string;
+  lockHash: string;
+  displayName: string | null;
+  isOrganizer: boolean;
+  organizerLabel: string | null;
+}
+
+export interface AuthSession {
+  token: string;
+  expiresAt: string;
+  user: AuthSessionUser;
+}
+
+export async function createAuthChallenge(
+  address: string,
+  lockHash: string,
+): Promise<AuthChallenge> {
+  return apiRequest("/api/auth/challenge", {
+    method: "POST",
+    body: JSON.stringify({ address, lockHash }),
+  });
+}
+
+export async function verifyAuth(input: {
+  address: string;
+  lockHash: string;
+  nonce: string;
+  signature: { signature: string; identity: string; signType: string };
+}): Promise<AuthSession> {
+  return apiRequest("/api/auth/verify", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function getAuthMe(
+  token: string,
+): Promise<{ user: AuthSessionUser; expiresAt: string }> {
+  return apiRequest("/api/auth/me", {
+    headers: { authorization: `Bearer ${token}` },
+  });
+}
+
+export async function logoutAuth(token: string): Promise<{ ok: boolean }> {
+  return apiRequest("/api/auth/logout", {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}` },
+    body: JSON.stringify({}),
+  });
+}
+
+export async function getOrganizerEvents(
+  token: string,
+): Promise<{ events: BackendOrganizerEvent[] }> {
+  return apiRequest("/api/organizer/events", {
+    headers: { authorization: `Bearer ${token}` },
+  });
+}
+
+export interface OrganizerEventPayload {
+  title: string;
+  description: string;
+  summary: string;
+  category: string;
+  venue: string;
+  city: string;
+  country: string;
+  startsAt: string;
+  endsAt: string;
+  timezone: string;
+  coverUrl: string | null;
+  accent: string;
+  status: string;
+  ticketTypes: Array<{
+    id?: string;
+    name: string;
+    description: string;
+    priceCkb: number;
+    capacity: number;
+    perks: string[];
+  }>;
+}
+
+export async function createOrganizerEventApi(
+  token: string,
+  payload: OrganizerEventPayload,
+): Promise<{ event: BackendOrganizerEvent }> {
+  return apiRequest("/api/organizer/events", {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateOrganizerEventApi(
+  token: string,
+  eventId: string,
+  payload: Partial<OrganizerEventPayload>,
+): Promise<{ event: BackendOrganizerEvent }> {
+  return apiRequest(`/api/organizer/events/${encodeURIComponent(eventId)}`, {
+    method: "PATCH",
+    headers: { authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+}
+
+export interface BackendTicketVerification {
+  verified: boolean;
+  ticketId: string;
+  ticketStatus: string;
+  code: string | null;
+  message: string | null;
+  network: string | null;
+  confirmations: number | null;
+  minConfirmations: number;
+  txHash: string | null;
+  outpoint: { txHash: string; index: number } | null;
+  checkedAt: string;
+}
+
+export async function getBackendTicketVerification(
+  ticketId: string,
+): Promise<BackendTicketVerification> {
+  return apiRequest(
+    `/api/tickets/${encodeURIComponent(ticketId)}/verification`,
+  );
+}
+
+export interface BackendTicketQr {
+  ticketId: string;
+  token: string;
+  expiresAt: string;
+}
+
+export async function getBackendTicketQr(ticketId: string): Promise<BackendTicketQr> {
+  return apiRequest(`/api/tickets/${encodeURIComponent(ticketId)}/qr`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export interface BackendCheckIn {
+  ok: boolean;
+  ticketId: string;
+  eventId: string;
+  checkedInAt: string;
+  ticket?: BackendTicket;
+}
+
+export async function checkInBackendTicket(
+  ticketId: string,
+  staffToken: string,
+): Promise<BackendCheckIn> {
+  return apiRequest(
+    `/api/tickets/${encodeURIComponent(ticketId)}/check-in`,
+    {
+      method: "POST",
+      headers: { authorization: `Bearer ${staffToken}` },
+      body: JSON.stringify({}),
+    },
+  );
+}
+
+export async function checkInBackendQr(
+  token: string,
+  staffToken: string,
+): Promise<BackendCheckIn> {
+  return apiRequest("/api/check-in", {
+    method: "POST",
+    headers: { authorization: `Bearer ${staffToken}` },
+    body: JSON.stringify({ token }),
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Mapping backend tickets into the product wallet shape
 // ---------------------------------------------------------------------------

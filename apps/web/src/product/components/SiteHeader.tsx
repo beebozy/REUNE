@@ -16,6 +16,7 @@ import {
   Ticket,
   User,
   Wallet,
+  Zap,
 } from "./Icons";
 import { Avatar, Badge, Button, buttonClass } from "./ui";
 
@@ -65,6 +66,12 @@ export function SiteHeader() {
             className={cn("nav-link", pathname.startsWith("/discover") && "nav-link-active")}
           >
             <Compass size={17} /> Discover
+          </Link>
+          <Link
+            to="/fiber"
+            className={cn("nav-link", pathname === "/fiber" && "nav-link-active")}
+          >
+            <Zap size={17} /> Fiber channel
           </Link>
           <Link to="/#how-it-works" className="nav-link">
             How it works

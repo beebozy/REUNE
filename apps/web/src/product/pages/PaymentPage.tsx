@@ -593,9 +593,19 @@ export function PaymentPage({ orderId }: { orderId: string }) {
               <span>Total</span>
               <strong>{order.totalCkb === 0 ? "Free" : formatCkb(order.totalCkb)}</strong>
             </div>
+            {order.invoice && (
+              <div className="pay-invoice">
+                <span>Fiber invoice</span>
+                <code>
+                  {order.invoice.length > 20
+                    ? `${order.invoice.slice(0, 12)}…${order.invoice.slice(-6)}`
+                    : order.invoice}
+                </code>
+              </div>
+            )}
             {order.paymentHash && (
               <div className="pay-invoice">
-                <span>Invoice</span>
+                <span>Payment hash</span>
                 <code>{shortAddress(order.paymentHash)}</code>
               </div>
             )}
